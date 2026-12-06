@@ -4,24 +4,28 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { ContextBuilder } from '@/app/lib/context/context-builder'
 import { generateSectionDraft } from '@/app/lib/agents/section-writer-agent'
 import { checkAndIncrementUsage, checkChapterAccess } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId, projectId, manuscriptId, chapterId, sectionId, authorNotes, regenerate } =
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
+
+    const { projectId, manuscriptId, chapterId, sectionId, authorNotes, regenerate } =
       await request.json()
 
-    if (!userId || !projectId || !manuscriptId || !chapterId || !sectionId) {
+    if (!projectId || !manuscriptId || !chapterId || !sectionId) {
       return NextResponse.json(
-        { error: 'Missing required fields: userId, projectId, manuscriptId, chapterId, sectionId' },
+        { error: 'Missing required fields: projectId, manuscriptId, chapterId, sectionId' },
         { status: 400 }
       )
     }
 
     // Verify ownership
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
-    if (!projectDoc.exists || projectDoc.data()!.userId !== userId) {
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
     }
 
@@ -32,7 +36,7 @@ export async function POST(request: NextRequest) {
     if (!chapDoc.exists) {
       return NextResponse.json({ error: 'Chapter not found' }, { status: 404 })
     }
-    const chapterAccess = await checkChapterAccess(userId, chapDoc.data()!.chapterNumber)
+    const chapterAccess = await checkChapterAccess(uid, chapDoc.data()!.chapterNumber)
     if (!chapterAccess.allowed) {
       return NextResponse.json({ error: chapterAccess.reason, tier: chapterAccess.tier }, { status: 403 })
     }
@@ -86,7 +90,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check usage
-    const usageResult = await checkAndIncrementUsage(userId, 'sections')
+    const usageResult = await checkAndIncrementUsage(uid, 'sections')
     if (!usageResult.allowed) {
       return NextResponse.json(
         {

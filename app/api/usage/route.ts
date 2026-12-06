@@ -1,16 +1,13 @@
 import { NextResponse } from 'next/server'
 import { getUserUsage } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url)
-  const userId = searchParams.get('userId')
-
-  if (!userId) {
-    return NextResponse.json({ error: 'userId is required' }, { status: 400 })
-  }
+  const uid = await requireUser(request)
+  if (uid instanceof NextResponse) return uid
 
   try {
-    const usage = await getUserUsage(userId)
+    const usage = await getUserUsage(uid)
     if (!usage) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }

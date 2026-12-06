@@ -3,12 +3,16 @@ import { generateChapterDraft } from '@/app/lib/agents/writer-agent'
 import { adminDb } from '@/app/lib/firebase/admin'
 import { FieldValue } from 'firebase-admin/firestore'
 import { checkAndIncrementUsage } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 // GPT-4o writing 2000–3000 words can take up to 90 seconds
 export const maxDuration = 120
 
 export async function POST(request: Request) {
   try {
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
+
     const body = await request.json()
 
     const {
@@ -22,7 +26,6 @@ export async function POST(request: Request) {
       projectId,
       manuscriptId,
       chapterId,
-      userId,
     } = body
 
     if (
@@ -34,13 +37,12 @@ export async function POST(request: Request) {
       totalChapters == null ||
       !projectId ||
       !manuscriptId ||
-      !chapterId ||
-      !userId
+      !chapterId
     ) {
       return NextResponse.json(
         {
           error:
-            'Missing required fields: bookTitle, chapterNumber, chapterTitle, summary, keyTopics, totalChapters, projectId, manuscriptId, chapterId, userId',
+            'Missing required fields: bookTitle, chapterNumber, chapterTitle, summary, keyTopics, totalChapters, projectId, manuscriptId,  chapterId',
         },
         { status: 400 }
       )
@@ -48,12 +50,12 @@ export async function POST(request: Request) {
 
     // Verify ownership
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
-    if (!projectDoc.exists || projectDoc.data()!.userId !== userId) {
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
     }
 
     // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(userId, 'sections')
+    const usageCheck = await checkAndIncrementUsage(uid, 'sections')
     if (!usageCheck.allowed) {
       return NextResponse.json(
         { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },

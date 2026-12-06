@@ -4,16 +4,20 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { ContextBuilder } from '@/app/lib/context/context-builder'
 import { extractStyleProfile } from '@/app/lib/agents/style-extractor-agent'
 import { checkAndIncrementUsage } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId, projectId, manuscriptId, sectionIds } = await request.json()
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
 
-    if (!userId || !projectId || !manuscriptId) {
+    const { projectId, manuscriptId, sectionIds } = await request.json()
+
+    if (!projectId || !manuscriptId) {
       return NextResponse.json(
-        { error: 'Missing required fields: userId, projectId, manuscriptId' },
+        { error: 'Missing required fields: projectId, manuscriptId' },
         { status: 400 }
       )
     }
@@ -27,12 +31,12 @@ export async function POST(request: NextRequest) {
 
     // Verify ownership
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
-    if (!projectDoc.exists || projectDoc.data()!.userId !== userId) {
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
     }
 
     // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(userId, 'sections')
+    const usageCheck = await checkAndIncrementUsage(uid, 'sections')
     if (!usageCheck.allowed) {
       return NextResponse.json(
         { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },

@@ -4,23 +4,27 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { summarizeSection } from '@/app/lib/agents/section-summarizer-agent'
 import { summarizeChapter } from '@/app/lib/agents/chapter-summarizer-agent'
 import { checkAndIncrementUsage, checkChapterAccess } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId, projectId, manuscriptId, chapterId, sectionId } = await request.json()
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
 
-    if (!userId || !projectId || !manuscriptId || !chapterId || !sectionId) {
+    const { projectId, manuscriptId, chapterId, sectionId } = await request.json()
+
+    if (!projectId || !manuscriptId || !chapterId || !sectionId) {
       return NextResponse.json(
-        { error: 'Missing required fields: userId, projectId, manuscriptId, chapterId, sectionId' },
+        { error: 'Missing required fields: projectId, manuscriptId, chapterId, sectionId' },
         { status: 400 }
       )
     }
 
     // Verify ownership
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
-    if (!projectDoc.exists || projectDoc.data()!.userId !== userId) {
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
     }
 
@@ -31,7 +35,7 @@ export async function POST(request: NextRequest) {
     if (!chapDocRef.exists) {
       return NextResponse.json({ error: 'Chapter not found' }, { status: 404 })
     }
-    const chapterAccess = await checkChapterAccess(userId, chapDocRef.data()!.chapterNumber)
+    const chapterAccess = await checkChapterAccess(uid, chapDocRef.data()!.chapterNumber)
     if (!chapterAccess.allowed) {
       return NextResponse.json({ error: chapterAccess.reason, tier: chapterAccess.tier }, { status: 403 })
     }
@@ -53,7 +57,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(userId, 'sections')
+    const usageCheck = await checkAndIncrementUsage(uid, 'sections')
     if (!usageCheck.allowed) {
       return NextResponse.json(
         { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },

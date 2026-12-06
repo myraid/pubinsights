@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import type { TrendData, AmazonBook } from "@/types"
 import { useAuth } from "@/app/context/AuthContext"
+import { authedFetch } from "@/app/lib/authed-fetch"
 import { getUserProjects, saveUserSearch, addMarketResearchToProject } from "@/app/lib/firebase/services"
 import type { Project } from "@/app/types/firebase"
 import { estimateMonthlySales, formatSales } from "@/app/utils/bsrCalculations"
@@ -718,7 +719,7 @@ export default function BookResearch() {
     try {
       // Pre-flight usage check — don't burn external API calls if limit is reached
       if (user?.uid) {
-        const usageRes = await fetch(`/api/usage?userId=${encodeURIComponent(user.uid)}`, { signal })
+        const usageRes = await authedFetch(`/api/usage`, { signal })
         if (usageRes.ok) {
           const usage = await usageRes.json()
           if (usage.insights && usage.insights.current >= usage.insights.limit) {
@@ -730,9 +731,9 @@ export default function BookResearch() {
       }
 
       const [booksResult, trendsResult] = await Promise.allSettled([
-        fetch(`/api/amazon-books/search?keywords=${encodeURIComponent(trimmed)}&page=1&userId=${encodeURIComponent(user?.uid || '')}`, { signal })
+        authedFetch(`/api/amazon-books/search?keywords=${encodeURIComponent(trimmed)}&page=1`, { signal })
           .then(r => { if (!r.ok) throw new Error("Amazon search failed"); return r.json() as Promise<AmazonBook[]> }),
-        fetch(`/api/trends?keyword=${encodeURIComponent(trimmed)}&userId=${encodeURIComponent(user?.uid || '')}`, { signal })
+        authedFetch(`/api/trends?keyword=${encodeURIComponent(trimmed)}`, { signal })
           .then(r => r.ok ? r.json() : null)
           .catch(() => null),
       ])
@@ -755,11 +756,10 @@ export default function BookResearch() {
       setPhase("analyzing")
       setInsightsLoading(true)
 
-      const insightsRes = await fetch("/api/insights", {
+      const insightsRes = await authedFetch("/api/insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userId:    user?.uid ?? "anonymous",
           keyword:   trimmed,
           books:     booksData,
           trendData: trends,

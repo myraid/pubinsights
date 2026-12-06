@@ -1,14 +1,13 @@
 import { NextResponse } from 'next/server';
 import { searchAmazonBooks } from '@/app/lib/services/amazon-scraper';
+import { requireUser } from '@/app/lib/auth/require-user';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const keywords = searchParams.get('keywords');
-  const userId = searchParams.get('userId');
 
-  if (!userId) {
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
-  }
+  const uid = await requireUser(request);
+  if (uid instanceof NextResponse) return uid;
 
   if (!keywords) {
     return NextResponse.json({ error: 'Keywords are required' }, { status: 400 });

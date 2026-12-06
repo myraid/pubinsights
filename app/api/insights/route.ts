@@ -3,23 +3,27 @@ import { generateInsights } from '@/app/lib/agents/insights-agent';
 import { logGeneration } from '@/app/lib/agents/generation-logger';
 import { isIndieBook } from '@/app/lib/indie';
 import { checkAndIncrementUsage } from '@/app/lib/billing/usage';
+import { requireUser } from '@/app/lib/auth/require-user';
 
 export async function POST(request: Request) {
   try {
+    const uid = await requireUser(request);
+    if (uid instanceof NextResponse) return uid;
+
     const data = await request.json();
-    const { userId, keyword, books, trendData } = data;
+    const { keyword, books, trendData } = data;
 
-    console.log('Received insights request:', { userId, keyword, booksCount: books?.length });
+    console.log('Received insights request:', { keyword, booksCount: books?.length });
 
-    if (!userId || !keyword) {
-      console.error('Missing required fields:', { userId, keyword });
+    if (!keyword) {
+      console.error('Missing required fields:', { keyword });
       return NextResponse.json(
-        { error: 'Missing required fields: userId and keyword are required' },
+        { error: 'Missing required fields: keyword is required' },
         { status: 400 }
       );
     }
 
-    const usageCheck = await checkAndIncrementUsage(userId, 'insights');
+    const usageCheck = await checkAndIncrementUsage(uid, 'insights');
     if (!usageCheck.allowed) {
       return NextResponse.json(
         {
@@ -65,7 +69,7 @@ export async function POST(request: Request) {
 
     const result = await generateInsights(keyword, enrichedBooks, trendData);
 
-    logGeneration(userId, 'insights', { keyword, booksCount: enrichedBooks.length }, result as unknown as Record<string, unknown>, 'gpt-4o');
+    logGeneration(uid, 'insights', { keyword, booksCount: enrichedBooks.length }, result as unknown as Record<string, unknown>, 'gpt-4o');
 
     return NextResponse.json(result);
   } catch (error) {

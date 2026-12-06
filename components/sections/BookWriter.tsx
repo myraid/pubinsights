@@ -11,6 +11,7 @@ import {
   DropdownMenuItem, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 import { useAuth } from "@/app/context/AuthContext"
+import { authedFetch } from "@/app/lib/authed-fetch"
 import {
   getUserProjects,
   createManuscript,
@@ -243,11 +244,10 @@ export default function BookWriter() {
     if (!user || !selectedProject || !activeManuscript) return
     setPlanningChapterId(chapterId)
     try {
-      const res = await fetch('/api/plan-sections', {
+      const res = await authedFetch('/api/plan-sections', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: user.uid,
           projectId: selectedProject.id,
           manuscriptId: activeManuscript.id,
           chapterId,
@@ -283,11 +283,10 @@ export default function BookWriter() {
     const regenerate = previous?.status === 'review'
     setGeneratingSectionId(sectionId)
     try {
-      const res = await fetch('/api/write-section', {
+      const res = await authedFetch('/api/write-section', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: user.uid,
           projectId: selectedProject.id,
           manuscriptId: activeManuscript.id,
           chapterId: activeChapterId,
@@ -325,11 +324,10 @@ export default function BookWriter() {
   const handleApproveSection = async (sectionId: string) => {
     if (!user || !selectedProject || !activeManuscript || !activeChapterId) return
     try {
-      const res = await fetch('/api/approve-section', {
+      const res = await authedFetch('/api/approve-section', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: user.uid,
           projectId: selectedProject.id,
           manuscriptId: activeManuscript.id,
           chapterId: activeChapterId,
@@ -378,11 +376,10 @@ export default function BookWriter() {
     setRevisingSectionId(sectionId)
     setLastRevision(null)
     try {
-      const res = await fetch('/api/revise-section', {
+      const res = await authedFetch('/api/revise-section', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: user.uid,
           projectId: selectedProject.id,
           manuscriptId: activeManuscript.id,
           chapterId: activeChapterId,
@@ -494,11 +491,10 @@ export default function BookWriter() {
     try {
       const approvedIds = sections.filter(s => s.status === 'approved').map(s => s.id)
       if (approvedIds.length < 2) return
-      const res = await fetch('/api/extract-style', {
+      const res = await authedFetch('/api/extract-style', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: user.uid,
           projectId: selectedProject.id,
           manuscriptId: activeManuscript.id,
           sectionIds: approvedIds.slice(-5),
@@ -525,11 +521,10 @@ export default function BookWriter() {
   const handleExportDocx = async () => {
     if (!user || !selectedProject || !activeManuscript) return
     try {
-      const res = await fetch('/api/export-manuscript', {
+      const res = await authedFetch('/api/export-manuscript', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: user.uid,
           projectId: selectedProject.id,
           manuscriptId: activeManuscript.id,
           draft: activeManuscript.status !== 'complete',

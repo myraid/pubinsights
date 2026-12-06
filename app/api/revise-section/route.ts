@@ -5,17 +5,21 @@ import { ContextBuilder } from '@/app/lib/context/context-builder'
 import { reviseSection } from '@/app/lib/agents/revision-agent'
 import { checkAndIncrementUsage, checkChapterAccess } from '@/app/lib/billing/usage'
 import { stripHighlightMarks } from '@/app/lib/html-marks'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId, projectId, manuscriptId, chapterId, sectionId, comments, content } =
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
+
+    const { projectId, manuscriptId, chapterId, sectionId, comments, content } =
       await request.json()
 
-    if (!userId || !projectId || !manuscriptId || !chapterId || !sectionId) {
+    if (!projectId || !manuscriptId || !chapterId || !sectionId) {
       return NextResponse.json(
-        { error: 'Missing required fields: userId, projectId, manuscriptId, chapterId, sectionId' },
+        { error: 'Missing required fields: projectId, manuscriptId, chapterId, sectionId' },
         { status: 400 }
       )
     }
@@ -29,12 +33,12 @@ export async function POST(request: NextRequest) {
 
     // Verify ownership
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
-    if (!projectDoc.exists || projectDoc.data()!.userId !== userId) {
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
     }
 
     // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(userId, 'sections')
+    const usageCheck = await checkAndIncrementUsage(uid, 'sections')
     if (!usageCheck.allowed) {
       return NextResponse.json(
         { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
@@ -49,7 +53,7 @@ export async function POST(request: NextRequest) {
     if (!chapDoc.exists) {
       return NextResponse.json({ error: 'Chapter not found' }, { status: 404 })
     }
-    const chapterAccess = await checkChapterAccess(userId, chapDoc.data()!.chapterNumber)
+    const chapterAccess = await checkChapterAccess(uid, chapDoc.data()!.chapterNumber)
     if (!chapterAccess.allowed) {
       return NextResponse.json({ error: chapterAccess.reason, tier: chapterAccess.tier }, { status: 403 })
     }

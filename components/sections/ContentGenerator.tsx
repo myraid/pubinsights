@@ -8,6 +8,7 @@ import { ShoppingCart, Share2, ChevronDown } from "lucide-react"
 import Image from "next/image"
 import GeneratedContent from "./GeneratedContent"
 import { useAuth } from "@/app/context/AuthContext"
+import { authedFetch } from "@/app/lib/authed-fetch"
 import { getUserProjects, addSocialContentToProject } from "@/app/lib/firebase/services"
 import type { Project } from "@/app/types/firebase"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -70,7 +71,6 @@ export default function ContentGenerator({ bookDetails }: ContentGeneratorProps)
       formDataToSend.append("title", bookDetails.title)
       formDataToSend.append("bookDescription", bookDetails.description)
       formDataToSend.append("contentType", activeTab)
-      if (user?.uid) formDataToSend.append("userId", user.uid)
 
       if (activeTab === 'ad') {
         formDataToSend.append("salePrice", salePrice)
@@ -82,7 +82,7 @@ export default function ContentGenerator({ bookDetails }: ContentGeneratorProps)
         formDataToSend.append("bookCoverImage", bookDetails.coverImage)
       }
 
-      const response = await fetch("/api/social-media", {
+      const response = await authedFetch("/api/social-media", {
         method: "POST",
         body: formDataToSend,
       })

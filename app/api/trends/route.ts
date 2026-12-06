@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import googleTrends from 'google-trends-api'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 interface TimelinePoint {
   time: string;
@@ -33,11 +34,9 @@ function smoothData(timelineData: TimelinePoint[], windowSize: number = 7) {
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
   const searchKeyword = searchParams.get('keyword')
-  const userId = searchParams.get('userId')
 
-  if (!userId) {
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
-  }
+  const uid = await requireUser(request)
+  if (uid instanceof NextResponse) return uid
 
   if (!searchKeyword) {
     return NextResponse.json({ error: 'Keyword is required' }, { status: 400 })

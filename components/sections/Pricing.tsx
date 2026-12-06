@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { useAuth } from "@/app/context/AuthContext"
+import { authedFetch } from "@/app/lib/authed-fetch"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -178,7 +179,7 @@ export default function Pricing() {
 
     async function fetchUsage() {
       try {
-        const res = await fetch(`/api/usage?userId=${user!.uid}`, {
+        const res = await authedFetch(`/api/usage`, {
           signal: controller.signal,
         })
         if (res.ok) {
@@ -205,13 +206,11 @@ export default function Pricing() {
     if (!user) return
     setUpgrading(true)
     try {
-      const res = await fetch("/api/checkout", {
+      const res = await authedFetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           planId: "creator",
-          userId: user.uid,
-          email: user.email,
         }),
       })
 
