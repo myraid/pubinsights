@@ -54,12 +54,14 @@ export async function POST(request: Request) {
     }
 
     if (!stripe) {
-      return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
+      console.error('[checkout]', 'STRIPE_SECRET_KEY is not set')
+      return NextResponse.json({ error: "Billing is not configured" }, { status: 500 })
     }
 
     const priceId = process.env.STRIPE_PRICE_CREATOR
     if (!priceId) {
-      return NextResponse.json({ error: "STRIPE_PRICE_CREATOR is not configured" }, { status: 500 })
+      console.error('[checkout]', 'STRIPE_PRICE_CREATOR is not set')
+      return NextResponse.json({ error: "Billing is not configured" }, { status: 500 })
     }
 
     const successUrl = process.env.STRIPE_SUCCESS_URL
