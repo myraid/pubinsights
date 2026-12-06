@@ -55,9 +55,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(result)
   } catch (error) {
-    console.error('[validate-section] Error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[validate-section]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to validate section' },
+      { error: 'Failed to validate section', requestId },
       { status: 500 }
     )
   }

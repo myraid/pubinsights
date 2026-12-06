@@ -112,8 +112,8 @@ export async function GET(request: Request) {
     return NextResponse.json(result)
 
   } catch (error) {
-    console.error('Error fetching trends:', error)
-    const errorMessage = error instanceof Error ? error.message : 'Failed to fetch trends data'
-    return NextResponse.json({ error: errorMessage }, { status: 500 })
+    const requestId = crypto.randomUUID()
+    console.error('[trends]', requestId, error)
+    return NextResponse.json({ error: 'Failed to fetch trends data', requestId }, { status: 500 })
   }
 }

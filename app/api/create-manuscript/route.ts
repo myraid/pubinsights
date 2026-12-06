@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
 
     if (capped) {
       return NextResponse.json(
-        { error: 'Your plan includes one book. Upgrade to create more.' },
+        { error: 'Your plan includes one book.' },
         { status: 403 }
       )
     }

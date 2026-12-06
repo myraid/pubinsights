@@ -216,9 +216,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ sections: createdSections })
   } catch (error) {
     await refund?.().catch((e) => console.error('[usage] refund failed', e))
-    console.error('[plan-sections] Error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[plan-sections]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to plan sections' },
+      { error: 'Failed to plan sections', requestId },
       { status: 500 }
     )
   }

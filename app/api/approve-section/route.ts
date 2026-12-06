@@ -210,9 +210,10 @@ export async function POST(request: NextRequest) {
       shouldExtractStyle,
     })
   } catch (error) {
-    console.error('[approve-section] Error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[approve-section]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to approve section' },
+      { error: 'Failed to approve section', requestId },
       { status: 500 }
     )
   }

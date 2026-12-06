@@ -97,12 +97,13 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     await refund?.().catch((e) => console.error('[usage] refund failed', e))
-    console.error('Error in social-media API route:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[social-media]', requestId, error)
     return NextResponse.json(
       {
         success: false,
         error: 'Failed to process request',
-        details: error instanceof Error ? error.message : 'Unknown error'
+        requestId
       },
       { status: 500 }
     )

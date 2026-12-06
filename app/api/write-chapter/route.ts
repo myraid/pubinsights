@@ -111,11 +111,12 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ content: draft.content, wordCount: draft.wordCount })
   } catch (error) {
-    console.error('Error in write-chapter API route:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[write-chapter]', requestId, error)
     return NextResponse.json(
       {
         error: 'Failed to generate chapter',
-        details: error instanceof Error ? error.message : 'Unknown error',
+        requestId,
       },
       { status: 500 }
     )

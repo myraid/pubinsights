@@ -128,9 +128,10 @@ export async function POST(req: NextRequest) {
       },
     })
   } catch (error) {
-    console.error('[export-manuscript] error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[export-manuscript]', requestId, error)
     return NextResponse.json(
-      { error: 'Failed to export manuscript', details: String(error) },
+      { error: 'Failed to export manuscript', requestId },
       { status: 500 }
     )
   }

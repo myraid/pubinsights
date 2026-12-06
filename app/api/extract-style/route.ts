@@ -78,9 +78,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ styleProfile })
   } catch (error) {
-    console.error('[extract-style] Error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[extract-style]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to extract style' },
+      { error: 'Failed to extract style', requestId },
       { status: 500 }
     )
   }

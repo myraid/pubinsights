@@ -41,9 +41,10 @@ export async function GET(request: Request) {
     return NextResponse.json(books);
   } catch (error) {
     await refund().catch((e) => console.error('Usage refund failed:', e));
-    console.error('Error fetching Amazon books:', error);
+    const requestId = crypto.randomUUID();
+    console.error('[amazon-books/search]', requestId, error);
     return NextResponse.json(
-      { error: 'Failed to fetch books from Amazon', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to fetch books from Amazon', requestId },
       { status: 500 }
     );
   }

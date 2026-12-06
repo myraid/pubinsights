@@ -10,6 +10,10 @@ import { fencedRelease, fencedUpdate } from '@/app/lib/manuscript/fenced'
 
 export const maxDuration = 120
 
+// Route-authored, user-facing message for an empty model output. It is the only
+// error text returned to the client; everything else is generic.
+const EMPTY_DRAFT_MESSAGE = 'The model returned an empty draft. Try again, or add author notes for more direction.'
+
 export async function POST(request: NextRequest) {
   let refund: (() => Promise<void>) | undefined
   let release: (() => Promise<void>) | undefined
@@ -149,7 +153,7 @@ export async function POST(request: NextRequest) {
     // would strand the section in review with nothing to revise and no way back to
     // generation. Tags are stripped first so markup-only output is caught too.
     if (!content?.replace(/<[^>]*>/g, '').trim()) {
-      throw new Error('The model returned an empty draft. Try again, or add author notes for more direction.')
+      throw new Error(EMPTY_DRAFT_MESSAGE)
     }
 
     // Update section, only if our claim is still current. When regenerating, the
@@ -203,9 +207,12 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     await release?.().catch((e) => console.error('[write-section] release failed', e))
     await refund?.().catch((e) => console.error('[usage] refund failed', e))
-    console.error('[write-section] Error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[write-section]', requestId, error)
+    const message =
+      error instanceof Error && error.message === EMPTY_DRAFT_MESSAGE ? EMPTY_DRAFT_MESSAGE : 'Failed to write section'
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to write section' },
+      { error: message, requestId },
       { status: 500 }
     )
   }

@@ -33,9 +33,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(bookData);
   } catch (error) {
-    console.error('Error in my-book API:', error);
+    const requestId = crypto.randomUUID();
+    console.error('[my-book]', requestId, error);
     return NextResponse.json(
-      { error: 'Failed to fetch book data', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to fetch book data', requestId },
       { status: 500 }
     );
   }

@@ -21,20 +21,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Billing is not configured' }, { status: 500 })
   }
 
-  const userDoc = await adminDb.collection('users').doc(uid).get()
-  const stripeCustomerId = userDoc.data()?.stripeCustomerId as string | undefined
-  if (!stripeCustomerId) {
-    return NextResponse.json({ error: 'No subscription to manage' }, { status: 400 })
-  }
-
   try {
+    const userDoc = await adminDb.collection('users').doc(uid).get()
+    const stripeCustomerId = userDoc.data()?.stripeCustomerId as string | undefined
+    if (!stripeCustomerId) {
+      return NextResponse.json({ error: 'No subscription to manage' }, { status: 400 })
+    }
+
     const session = await stripe.billingPortal.sessions.create({
       customer: stripeCustomerId,
       return_url: returnUrl,
     })
     return NextResponse.json({ url: session.url })
   } catch (error) {
-    console.error('[billing-portal]', error)
-    return NextResponse.json({ error: 'Could not open billing portal' }, { status: 500 })
+    const requestId = crypto.randomUUID()
+    console.error('[billing-portal]', requestId, error)
+    return NextResponse.json({ error: 'Could not open billing portal', requestId }, { status: 500 })
   }
 }

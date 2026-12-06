@@ -143,9 +143,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ chapterSummary, totalWordCount })
   } catch (error) {
-    console.error('[complete-chapter] Error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[complete-chapter]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to complete chapter' },
+      { error: 'Failed to complete chapter', requestId },
       { status: 500 }
     )
   }

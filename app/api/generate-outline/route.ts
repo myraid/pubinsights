@@ -92,8 +92,8 @@ export async function POST(request: Request) {
 
   } catch (error) {
     await refund?.().catch((e) => console.error('[usage] refund failed', e))
-    console.error('Error generating outline:', error)
-    const errorMessage = error instanceof Error ? error.message : 'Failed to generate outline'
-    return NextResponse.json({ error: errorMessage }, { status: 500 })
+    const requestId = crypto.randomUUID()
+    console.error('[generate-outline]', requestId, error)
+    return NextResponse.json({ error: 'Failed to generate outline', requestId }, { status: 500 })
   }
 }

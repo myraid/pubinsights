@@ -173,9 +173,10 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     await release?.().catch((e) => console.error('[revise-section] release failed', e))
     await refund?.().catch((e) => console.error('[usage] refund failed', e))
-    console.error('[revise-section] Error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[revise-section]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to revise section' },
+      { error: 'Failed to revise section', requestId },
       { status: 500 }
     )
   }

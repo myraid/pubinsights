@@ -76,9 +76,10 @@ export async function POST(request: Request) {
     return NextResponse.json(result);
   } catch (error) {
     await refund?.().catch((e) => console.error('[usage] refund failed', e))
-    console.error('Error in insights API:', error);
+    const requestId = crypto.randomUUID();
+    console.error('[insights]', requestId, error);
     return NextResponse.json(
-      { error: 'Failed to process insights', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to process insights', requestId },
       { status: 500 }
     );
   }
