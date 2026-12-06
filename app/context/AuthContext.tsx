@@ -66,6 +66,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
               updatedAt: new Date()
             })
             setFeatureFlags({})
+          } else if (active && auth.currentUser?.uid === user.uid) {
+            // Set tier and flags before loading clears; the listener below keeps them live
+            const data = userDoc.data()
+            setFeatureFlags(data?.featureFlags ?? {})
+            setSubscriptionTier((data?.subscriptionTier as SubscriptionTier) ?? 'free')
           }
 
           // Live updates: the snapshot delivers the current values immediately,
