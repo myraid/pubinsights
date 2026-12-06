@@ -67,19 +67,33 @@ export async function POST(request: NextRequest) {
       console.warn('[approve-section] Section summarization failed (non-fatal):', err)
     }
 
-    // Update section
-    await adminDb.doc(sectionPath).update({
-      status: 'approved',
-      approvedSummary,
-      lastParagraph,
-      approvedAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
+    // review -> approved inside a transaction: a double submit gets a 409
+    const sectionRef = adminDb.doc(sectionPath)
+    const transitioned = await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(sectionRef)
+      if (snap.data()?.status !== 'review') return false
+      tx.update(sectionRef, {
+        status: 'approved',
+        approvedSummary,
+        lastParagraph,
+        approvedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      })
+      return true
     })
+    if (!transitioned) {
+      return NextResponse.json({ error: 'Section is not in review' }, { status: 409 })
+    }
 
-    // Read chapter to update counts
+    // Read chapter and recompute the approved count from a fresh aggregation
     const chapDoc = await adminDb.doc(`${basePath}/chapters/${chapterId}`).get()
     const chap = chapDoc.data()!
-    const newCompletedSections = (chap.completedSections || 0) + 1
+    const approvedSnap = await adminDb
+      .collection(`${basePath}/chapters/${chapterId}/sections`)
+      .where('status', '==', 'approved')
+      .count()
+      .get()
+    const newCompletedSections = approvedSnap.data().count
 
     // Calculate chapter word count from all sections
     const allSectionsSnap = await adminDb
@@ -139,7 +153,12 @@ export async function POST(request: NextRequest) {
       // Update manuscript progress
       const msDoc = await adminDb.doc(basePath).get()
       const ms = msDoc.data()!
-      const newCompletedChapters = (ms.completedChapters || 0) + 1
+      const completedChaptersSnap = await adminDb
+        .collection(`${basePath}/chapters`)
+        .where('status', '==', 'complete')
+        .count()
+        .get()
+      const newCompletedChapters = completedChaptersSnap.data().count
 
       // Calculate total word count across all chapters
       const allChapsSnap = await adminDb.collection(`${basePath}/chapters`).get()
@@ -165,15 +184,17 @@ export async function POST(request: NextRequest) {
     }
 
     // Count total approved sections across manuscript for style trigger
-    const allChapsSnap = await adminDb.collection(`${basePath}/chapters`).get()
-    let totalApproved = 0
-    for (const cDoc of allChapsSnap.docs) {
-      const sectionsSnap = await adminDb
-        .collection(`${basePath}/chapters/${cDoc.id}/sections`)
-        .where('status', '==', 'approved')
-        .get()
-      totalApproved += sectionsSnap.size
-    }
+    const chapIdsSnap = await adminDb.collection(`${basePath}/chapters`).select().get()
+    const counts = await Promise.all(
+      chapIdsSnap.docs.map((c) =>
+        adminDb
+          .collection(`${basePath}/chapters/${c.id}/sections`)
+          .where('status', '==', 'approved')
+          .count()
+          .get()
+      )
+    )
+    const totalApproved = counts.reduce((n, c) => n + c.data().count, 0)
 
     // Extract style at 3 approved sections, then every 5th
     if (totalApproved === 3 || (totalApproved > 3 && (totalApproved - 3) % 5 === 0)) {

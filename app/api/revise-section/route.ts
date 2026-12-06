@@ -6,11 +6,13 @@ import { reviseSection } from '@/app/lib/agents/revision-agent'
 import { checkAndIncrementUsage, checkChapterAccess, refundUsage } from '@/app/lib/billing/usage'
 import { stripHighlightMarks } from '@/app/lib/html-marks'
 import { requireUser } from '@/app/lib/auth/require-user'
+import { isLeaseActive } from '@/app/lib/manuscript/lease'
 
 export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
   let refund: (() => Promise<void>) | undefined
+  let release: (() => Promise<void>) | undefined
   try {
     const uid = await requireUser(request)
     if (uid instanceof NextResponse) return uid
@@ -59,16 +61,45 @@ export async function POST(request: NextRequest) {
     }
     const sec = secDoc.data()!
 
-    if (sec.status !== 'review') {
+    // Claim the section atomically so a double submit makes one revision and one
+    // charge. A `generating` section whose lease expired (crashed run) is claimable
+    // too, provided it has content to revise.
+    const claimed = await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(adminDb.doc(sectionPath))
+      const cur = snap.data()
+      if (!cur) return false
+      const revisable =
+        cur.status === 'review' ||
+        (cur.status === 'generating' &&
+          !isLeaseActive(cur.status, cur.generationStartedAt, Date.now()) &&
+          !!cur.content)
+      if (!revisable) return false
+      tx.update(adminDb.doc(sectionPath), {
+        status: 'generating',
+        generationStartedAt: Date.now(),
+        updatedAt: FieldValue.serverTimestamp(),
+      })
+      return true
+    })
+    if (!claimed) {
       return NextResponse.json(
-        { error: `Section must be in "review" status to revise. Current status: ${sec.status}` },
+        { error: 'Section must be in "review" status to revise, and not already being processed.' },
         { status: 409 }
       )
     }
+    // Every failure path past this point puts the section back in review
+    release = async () => {
+      await adminDb.doc(sectionPath).update({
+        status: 'review',
+        generationStartedAt: FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp(),
+      })
+    }
 
-    // Charge only once every check has passed
+    // Charge only after a successful claim
     const usageCheck = await checkAndIncrementUsage(uid, 'sections')
     if (!usageCheck.allowed) {
+      await release()
       return NextResponse.json(
         { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
         { status: 429 }
@@ -128,6 +159,8 @@ export async function POST(request: NextRequest) {
     await adminDb.doc(sectionPath).update({
       content: cleanedContent,
       wordCount: result.wordCount,
+      status: 'review',
+      generationStartedAt: FieldValue.delete(),
       revisionCount: (sec.revisionCount || 0) + 1,
       revisionHistory,
       comments: updatedComments,
@@ -142,6 +175,7 @@ export async function POST(request: NextRequest) {
       changesApplied: result.changesApplied,
     })
   } catch (error) {
+    await release?.().catch((e) => console.error('[revise-section] release failed', e))
     await refund?.().catch((e) => console.error('[usage] refund failed', e))
     console.error('[revise-section] Error:', error)
     return NextResponse.json(
