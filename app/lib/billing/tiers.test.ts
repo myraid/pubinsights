@@ -20,7 +20,7 @@ describe('getMonthKey', () => {
 })
 
 describe('TIER_LIMITS', () => {
-  const limitKeys = ['insights', 'outlines', 'sections', 'social', 'unlimited']
+  const limitKeys = ['insights', 'outlines', 'sections', 'social', 'searches', 'unlimited']
 
   it('gives every tier every limit key', () => {
     for (const [tier, limits] of Object.entries(TIER_LIMITS)) {

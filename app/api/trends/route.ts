@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import googleTrends from 'google-trends-api'
 import { requireUser } from '@/app/lib/auth/require-user'
+import { getCached, setCached } from '@/app/lib/research-cache'
 
 interface TimelinePoint {
   time: string;
@@ -32,15 +33,18 @@ function smoothData(timelineData: TimelinePoint[], windowSize: number = 7) {
 }
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url)
-  const searchKeyword = searchParams.get('keyword')
-
   const uid = await requireUser(request)
   if (uid instanceof NextResponse) return uid
+
+  const { searchParams } = new URL(request.url)
+  const searchKeyword = searchParams.get('keyword')
 
   if (!searchKeyword) {
     return NextResponse.json({ error: 'Keyword is required' }, { status: 400 })
   }
+
+  const cached = await getCached('trends', searchKeyword)
+  if (cached) return NextResponse.json(cached)
 
   try {
     const endTime = new Date()
@@ -100,10 +104,12 @@ export async function GET(request: Request) {
       throw new Error('Invalid response structure from Google Trends')
     }
 
-    return NextResponse.json({
+    const result = {
       webSearch: webSearchData.default,
       youtube: youtubeData.default
-    })
+    }
+    await setCached('trends', searchKeyword, result)
+    return NextResponse.json(result)
 
   } catch (error) {
     console.error('Error fetching trends:', error)

@@ -5,6 +5,7 @@ export interface TierLimits {
   outlines: number
   sections: number
   social: number
+  searches: number
   unlimited: boolean
 }
 
@@ -14,6 +15,7 @@ export const TIER_LIMITS: Record<SubscriptionTier, TierLimits> = {
     outlines: 1,
     sections: 15,
     social: 5,
+    searches: 10,
     unlimited: false,
   },
   creator: {
@@ -21,6 +23,7 @@ export const TIER_LIMITS: Record<SubscriptionTier, TierLimits> = {
     outlines: 10,
     sections: 200,
     social: 50,
+    searches: 100,
     unlimited: false,
   },
   beta: {
@@ -28,6 +31,7 @@ export const TIER_LIMITS: Record<SubscriptionTier, TierLimits> = {
     outlines: 9999,
     sections: 9999,
     social: 9999,
+    searches: 9999,
     unlimited: true,
   },
 }

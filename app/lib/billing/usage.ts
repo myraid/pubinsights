@@ -3,7 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { getMonthKey, TIER_LIMITS } from './tiers'
 import type { SubscriptionTier } from './tiers'
 
-export type UsageType = 'insights' | 'outlines' | 'sections' | 'social'
+export type UsageType = 'insights' | 'outlines' | 'sections' | 'social' | 'searches'
 
 export interface UsageCheckResult {
   allowed: boolean
@@ -144,6 +144,7 @@ export async function getUserUsage(userId: string) {
       outlines: { current: 0, limit: TIER_LIMITS.free.outlines },
       sections: { current: 0, limit: TIER_LIMITS.free.sections },
       social: { current: 0, limit: TIER_LIMITS.free.social },
+      searches: { current: 0, limit: TIER_LIMITS.free.searches },
     }
   }
 
@@ -169,6 +170,10 @@ export async function getUserUsage(userId: string) {
     social: {
       current: (monthUsage.social as number) ?? 0,
       limit: TIER_LIMITS[tier].social,
+    },
+    searches: {
+      current: (monthUsage.searches as number) ?? 0,
+      limit: TIER_LIMITS[tier].searches,
     },
   }
 }
