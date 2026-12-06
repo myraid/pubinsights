@@ -14,7 +14,8 @@ import {
   deleteDoc
 } from 'firebase/firestore';
 import { db } from './config';
-import { DEFAULT_TARGET_WORDS_PER_CHAPTER, type BookOutline, type ContentHistory } from '../../types/firebase';
+import { authedFetch } from '../authed-fetch';
+import { type BookOutline, type ContentHistory } from '../../types/firebase';
 import type { AmazonBook, TrendData } from '@/types';
 
 // Project Services
@@ -652,7 +653,7 @@ export const migrateToMainCollections = async (userId: string) => {
 
 export const createManuscript = async (
   projectId: string,
-  userId: string,
+  _userId: string,
   title: string,
   outlineSnapshot: {
     Title: string;
@@ -663,51 +664,20 @@ export const createManuscript = async (
     targetWordsPerChapter?: number;
   }
 ) => {
-  const manuscriptsRef = collection(db, 'projects', projectId, 'manuscripts');
-  const aiContext = options?.aiContext?.trim() || '';
-  const targetWordsPerChapter =
-    options?.targetWordsPerChapter && options.targetWordsPerChapter > 0
-      ? options.targetWordsPerChapter
-      : DEFAULT_TARGET_WORDS_PER_CHAPTER;
-
-  const manuscriptDoc = await addDoc(manuscriptsRef, {
-    projectId,
-    userId,
-    title,
-    status: 'in_progress',
-    totalChapters: outlineSnapshot.Chapters.length,
-    completedChapters: 0,
-    totalWordCount: 0,
-    outlineSnapshot,
-    targetWordsPerChapter,
-    aiContext,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
+  const res = await authedFetch('/api/create-manuscript', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      projectId,
+      title,
+      outlineSnapshot,
+      aiContext: options?.aiContext,
+      targetWordsPerChapter: options?.targetWordsPerChapter,
+    }),
   });
-
-  // Create empty chapter docs
-  const chaptersRef = collection(db, 'projects', projectId, 'manuscripts', manuscriptDoc.id, 'chapters');
-  for (const ch of outlineSnapshot.Chapters) {
-    await addDoc(chaptersRef, {
-      chapterNumber: ch.Chapter,
-      title: ch.Title,
-      status: 'not_started',
-      totalSections: 0,
-      completedSections: 0,
-      content: '',
-      wordCount: 0,
-      outlineContext: {
-        summary: ch.Summary || '',
-        keyTopics: ch.KeyTopics || [],
-      },
-      sectionPlan: [],
-      aiGenerated: false,
-      createdAt: Timestamp.now(),
-      updatedAt: Timestamp.now(),
-    });
-  }
-
-  return manuscriptDoc.id;
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to create manuscript');
+  return data.manuscriptId as string;
 };
 
 export const getProjectManuscripts = async (projectId: string) => {
@@ -755,50 +725,7 @@ export const saveChapter = async (
   });
 };
 
-export const updateManuscriptProgress = async (
-  projectId: string,
-  manuscriptId: string,
-  completedChapters: number,
-  totalWordCount: number
-) => {
-  const docRef = doc(db, 'projects', projectId, 'manuscripts', manuscriptId);
-  await updateDoc(docRef, {
-    completedChapters,
-    totalWordCount,
-    status: completedChapters > 0 ? 'in_progress' : 'in_progress',
-    updatedAt: Timestamp.now(),
-  });
-};
-
 // ── Section CRUD ──
-
-export const createSections = async (
-  projectId: string,
-  manuscriptId: string,
-  chapterId: string,
-  sections: { sectionNumber: number; title: string; outlineContext: string; estimatedWords: number }[]
-) => {
-  const chapRef = doc(db, 'projects', projectId, 'manuscripts', manuscriptId, 'chapters', chapterId)
-  const sectionsCol = collection(chapRef, 'sections')
-  for (const sec of sections) {
-    await addDoc(sectionsCol, {
-      sectionNumber: sec.sectionNumber,
-      title: sec.title,
-      status: 'not_started',
-      content: '',
-      wordCount: 0,
-      outlineContext: sec.outlineContext,
-      estimatedWords: sec.estimatedWords,
-      comments: [],
-      revisionCount: 0,
-      revisionHistory: [],
-      authorNotes: '',
-      aiGenerated: false,
-      createdAt: Timestamp.now(),
-      updatedAt: Timestamp.now(),
-    })
-  }
-}
 
 export const getAllSections = async (
   projectId: string,
@@ -832,18 +759,6 @@ export const saveSection = async (
 ) => {
   const docRef = doc(db, 'projects', projectId, 'manuscripts', manuscriptId, 'chapters', chapterId, 'sections', sectionId)
   await updateDoc(docRef, { ...data, updatedAt: Timestamp.now() })
-}
-
-export const deleteSections = async (
-  projectId: string,
-  manuscriptId: string,
-  chapterId: string
-) => {
-  const sectionsCol = collection(db, 'projects', projectId, 'manuscripts', manuscriptId, 'chapters', chapterId, 'sections')
-  const snap = await getDocs(sectionsCol)
-  for (const d of snap.docs) {
-    await deleteDoc(d.ref)
-  }
 }
 
 // ── Style Profile ──

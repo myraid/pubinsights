@@ -3,6 +3,20 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function ownsProject(projectId) {
+      return request.auth != null
+        && request.auth.uid == get(/databases/$(database)/documents/projects/$(projectId)).data.userId;
+    }
+
+    // Fields only the server may change on manuscripts, chapters and sections.
+    function touchesLockedFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'status', 'chapterNumber', 'sectionNumber', 'sectionPlan',
+        'completedSections', 'completedChapters', 'totalSections', 'totalChapters',
+        'userId', 'projectId', 'generationStartedAt', 'approvedSummary'
+      ]);
+    }
+
     // Users — only the authenticated owner can read their own doc.
     // Billing fields (subscriptionTier, stripeCustomerId, etc.) are server-write only.
     match /users/{userId} {
@@ -28,11 +42,26 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.auth.uid == request.resource.data.userId;
 
-      // Manuscripts and all nested subcollections (chapters, sections)
-      // Ownership verified via parent project document
-      match /manuscripts/{document=**} {
-        allow read, write: if request.auth != null
-          && request.auth.uid == get(/databases/$(database)/documents/projects/$(projectId)).data.userId;
+      // Manuscripts, chapters, sections. Created and deleted by the server only.
+      // Owners may update content/comments/notes but not workflow-state fields.
+      match /manuscripts/{manuscriptId} {
+        allow read: if ownsProject(projectId);
+        allow update: if ownsProject(projectId) && !touchesLockedFields();
+
+        match /chapters/{chapterId} {
+          allow read: if ownsProject(projectId);
+          allow update: if ownsProject(projectId) && !touchesLockedFields();
+
+          match /sections/{sectionId} {
+            allow read: if ownsProject(projectId);
+            // 'Make changes' / 'Restore version' move review or approved back to review.
+            allow update: if ownsProject(projectId)
+              && (!touchesLockedFields()
+                || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'content', 'wordCount', 'updatedAt'])
+                    && request.resource.data.status == 'review'
+                    && resource.data.status in ['review', 'approved']));
+          }
+        }
       }
     }
 
