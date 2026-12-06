@@ -180,7 +180,7 @@ export default function BookWriter() {
       if (newMs) setActiveManuscript(newMs)
       setManuscriptAIContext("")
     } catch (e) {
-      toast.error("Failed to create manuscript")
+      toast.error(e instanceof Error ? e.message : "Failed to create manuscript")
       console.error(e)
     } finally {
       setCreatingManuscript(false)

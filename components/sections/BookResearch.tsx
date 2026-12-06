@@ -81,6 +81,7 @@ interface InsightsData {
   cover_quality_summary?: string
 }
 
+const SEARCH_LIMIT_MESSAGE = "You've reached your monthly search limit. Upgrade your plan to keep researching."
 const PHASES: { phase: SearchPhase; label: string }[] = [
   { phase: "searching", label: "Fetching Data" },
   { phase: "analyzing", label: "Analyzing Market" },
@@ -732,7 +733,7 @@ export default function BookResearch() {
 
       const [booksResult, trendsResult] = await Promise.allSettled([
         authedFetch(`/api/amazon-books/search?keywords=${encodeURIComponent(trimmed)}&page=1`, { signal })
-          .then(r => { if (!r.ok) throw new Error("Amazon search failed"); return r.json() as Promise<AmazonBook[]> }),
+          .then(r => { if (r.status === 429) throw new Error(SEARCH_LIMIT_MESSAGE); if (!r.ok) throw new Error("Amazon search failed"); return r.json() as Promise<AmazonBook[]> }),
         authedFetch(`/api/trends?keyword=${encodeURIComponent(trimmed)}`, { signal })
           .then(r => r.ok ? r.json() : null)
           .catch(() => null),
@@ -740,7 +741,7 @@ export default function BookResearch() {
 
       if (booksResult.status === "rejected") {
         if ((booksResult.reason as Error)?.name === "AbortError") return
-        throw new Error("Amazon search failed")
+        throw booksResult.reason
       }
 
       const booksData: AmazonBook[] = booksResult.value
@@ -797,7 +798,7 @@ export default function BookResearch() {
     } catch (e) {
       if ((e as Error).name === "AbortError") return
       console.error("Analysis failed:", e)
-      toast.error("Analysis failed. Please try again.")
+      toast.error((e as Error).message === SEARCH_LIMIT_MESSAGE ? SEARCH_LIMIT_MESSAGE : "Analysis failed. Please try again.")
       setPhase("idle")
     } finally {
       setInsightsLoading(false)

@@ -160,7 +160,7 @@ export async function POST(request: NextRequest) {
     // revision history is built from the section as it is now, not the pre-claim read.
     const saved = await fencedUpdate(sectionPath, token, (cur) => {
       const history =
-        regenerate && cur.content
+        cur.content
           ? [
               ...(cur.revisionHistory || []),
               {

@@ -37,7 +37,8 @@ export async function GET(request: Request) {
 
   try {
     const books = await searchAmazonBooks(keywords);
-    await setCached(kind, keywords, books);
+    // Empty results are often transient; do not cache them for 24h.
+    if (books.length > 0) await setCached(kind, keywords, books);
     return NextResponse.json(books);
   } catch (error) {
     await refund().catch((e) => console.error('Usage refund failed:', e));
