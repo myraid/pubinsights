@@ -13,7 +13,8 @@ export async function GET(request: Request) {
     }
     return NextResponse.json(usage)
   } catch (error) {
-    console.error('Error fetching usage:', error)
-    return NextResponse.json({ error: 'Failed to fetch usage' }, { status: 500 })
+    const requestId = crypto.randomUUID()
+    console.error('[usage]', requestId, error)
+    return NextResponse.json({ error: 'Failed to fetch usage', requestId }, { status: 500 })
   }
 }

@@ -36,6 +36,9 @@ export async function POST(request: NextRequest) {
     if (chapters.length > 200) {
       return NextResponse.json({ error: 'Outline has too many chapters' }, { status: 400 })
     }
+    if (chapters.some((ch) => typeof ch?.Title !== 'string' || !ch.Title.trim())) {
+      return NextResponse.json({ error: 'Each chapter needs a title' }, { status: 400 })
+    }
     const words =
       typeof targetWordsPerChapter === 'number' && targetWordsPerChapter > 0
         ? targetWordsPerChapter
@@ -71,9 +74,9 @@ export async function POST(request: NextRequest) {
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       })
-      for (const ch of chapters) {
+      for (const [i, ch] of chapters.entries()) {
         tx.set(msRef.collection('chapters').doc(), {
-          chapterNumber: ch.Chapter,
+          chapterNumber: i + 1,
           title: ch.Title,
           status: 'not_started',
           totalSections: 0,
@@ -102,7 +105,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ manuscriptId: msRef.id })
   } catch (error) {
-    console.error('[create-manuscript] error:', error)
-    return NextResponse.json({ error: 'Failed to create manuscript' }, { status: 500 })
+    const requestId = crypto.randomUUID()
+    console.error('[create-manuscript]', requestId, error)
+    return NextResponse.json({ error: 'Failed to create manuscript', requestId }, { status: 500 })
   }
 }

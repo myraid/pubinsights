@@ -111,8 +111,8 @@ export async function checkChapterAccess(
     return { allowed: false, tier, reason: 'Upgrade to Creator to start writing your book.' }
   }
 
-  // Creator: Chapter 1 only
-  if (chapterNumber > 1) {
+  // Creator: Chapter 1 only. A missing or non-numeric chapter number is denied.
+  if (chapterNumber !== 1) {
     return { allowed: false, tier, reason: 'Chapter 1 preview complete. Full book writing coming soon.' }
   }
 
