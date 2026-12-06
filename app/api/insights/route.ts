@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server';
 import { generateInsights } from '@/app/lib/agents/insights-agent';
 import { logGeneration } from '@/app/lib/agents/generation-logger';
 import { isIndieBook } from '@/app/lib/indie';
-import { checkAndIncrementUsage } from '@/app/lib/billing/usage';
+import { checkAndIncrementUsage, refundUsage } from '@/app/lib/billing/usage';
 import { requireUser } from '@/app/lib/auth/require-user';
 
 export async function POST(request: Request) {
+  let refund: (() => Promise<void>) | undefined
   try {
     const uid = await requireUser(request);
     if (uid instanceof NextResponse) return uid;
@@ -35,6 +36,7 @@ export async function POST(request: Request) {
         { status: 429 }
       );
     }
+    refund = () => refundUsage(uid, 'insights', usageCheck.monthKey);
 
     const enrichedBooks = books?.length
       ? (books as Array<Record<string, unknown>>).map((book) => {
@@ -73,6 +75,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result);
   } catch (error) {
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
     console.error('Error in insights API:', error);
     return NextResponse.json(
       { error: 'Failed to process insights', details: error instanceof Error ? error.message : 'Unknown error' },

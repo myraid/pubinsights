@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { adminDb } from '@/app/lib/firebase/admin'
 import { validateSection } from '@/app/lib/agents/validation-agent'
-import { checkAndIncrementUsage } from '@/app/lib/billing/usage'
 import { requireUser } from '@/app/lib/auth/require-user'
 
 export async function POST(request: NextRequest) {
@@ -22,15 +21,6 @@ export async function POST(request: NextRequest) {
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
     if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
-    }
-
-    // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(uid, 'sections')
-    if (!usageCheck.allowed) {
-      return NextResponse.json(
-        { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
-        { status: 429 }
-      )
     }
 
     const basePath = `projects/${projectId}/manuscripts/${manuscriptId}`

@@ -3,12 +3,13 @@ import { adminDb } from '@/app/lib/firebase/admin'
 import { FieldValue } from 'firebase-admin/firestore'
 import { ContextBuilder } from '@/app/lib/context/context-builder'
 import { generateSectionDraft } from '@/app/lib/agents/section-writer-agent'
-import { checkAndIncrementUsage, checkChapterAccess } from '@/app/lib/billing/usage'
+import { checkAndIncrementUsage, checkChapterAccess, refundUsage } from '@/app/lib/billing/usage'
 import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
+  let refund: (() => Promise<void>) | undefined
   try {
     const uid = await requireUser(request)
     if (uid instanceof NextResponse) return uid
@@ -102,6 +103,7 @@ export async function POST(request: NextRequest) {
         { status: 429 }
       )
     }
+    refund = () => refundUsage(uid, 'sections', usageResult.monthKey)
 
     // If regenerating: save current content to revisionHistory
     if (regenerate && sec.content) {
@@ -191,6 +193,7 @@ export async function POST(request: NextRequest) {
       throw genError
     }
   } catch (error) {
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
     console.error('[write-section] Error:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to write section' },

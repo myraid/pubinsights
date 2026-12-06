@@ -3,13 +3,14 @@ import { adminDb } from '@/app/lib/firebase/admin'
 import { FieldValue } from 'firebase-admin/firestore'
 import { ContextBuilder } from '@/app/lib/context/context-builder'
 import { reviseSection } from '@/app/lib/agents/revision-agent'
-import { checkAndIncrementUsage, checkChapterAccess } from '@/app/lib/billing/usage'
+import { checkAndIncrementUsage, checkChapterAccess, refundUsage } from '@/app/lib/billing/usage'
 import { stripHighlightMarks } from '@/app/lib/html-marks'
 import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
+  let refund: (() => Promise<void>) | undefined
   try {
     const uid = await requireUser(request)
     if (uid instanceof NextResponse) return uid
@@ -35,15 +36,6 @@ export async function POST(request: NextRequest) {
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
     if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
-    }
-
-    // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(uid, 'sections')
-    if (!usageCheck.allowed) {
-      return NextResponse.json(
-        { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
-        { status: 429 }
-      )
     }
 
     const basePath = `projects/${projectId}/manuscripts/${manuscriptId}`
@@ -73,6 +65,16 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       )
     }
+
+    // Charge only once every check has passed
+    const usageCheck = await checkAndIncrementUsage(uid, 'sections')
+    if (!usageCheck.allowed) {
+      return NextResponse.json(
+        { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
+        { status: 429 }
+      )
+    }
+    refund = () => refundUsage(uid, 'sections', usageCheck.monthKey)
 
     // Build context
     const ctx = await ContextBuilder.forRevision(
@@ -140,6 +142,7 @@ export async function POST(request: NextRequest) {
       changesApplied: result.changesApplied,
     })
   } catch (error) {
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
     console.error('[revise-section] Error:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to revise section' },

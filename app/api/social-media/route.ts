@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server'
 import { generateAdCopy, generateSocialPost } from '@/app/lib/agents/social-agent'
 import { logGeneration } from '@/app/lib/agents/generation-logger'
 import { MODEL } from '@/app/lib/agents/openai-client'
-import { checkAndIncrementUsage } from '@/app/lib/billing/usage'
+import { checkAndIncrementUsage, refundUsage } from '@/app/lib/billing/usage'
 import { requireUser } from '@/app/lib/auth/require-user'
 
 export async function POST(request: Request) {
+  let refund: (() => Promise<void>) | undefined
   try {
     const uid = await requireUser(request)
     if (uid instanceof NextResponse) return uid
@@ -30,15 +31,14 @@ export async function POST(request: Request) {
           { status: 429 }
         )
       }
+      refund = () => refundUsage(uid, 'social', usageCheck.monthKey)
 
       const generatedContent = await generateAdCopy(
         { title, price, author, description },
         salePrice || price || '0'
       )
 
-      if (uid) {
-        logGeneration(uid, 'social_ad', { title, salePrice }, { generatedContent } as Record<string, unknown>, MODEL);
-      }
+      logGeneration(uid, 'social_ad', { title, salePrice }, { generatedContent } as Record<string, unknown>, MODEL);
 
       return NextResponse.json({
         success: true,
@@ -68,6 +68,7 @@ export async function POST(request: Request) {
           { status: 429 }
         )
       }
+      refund = () => refundUsage(uid, 'social', usageCheck2.monthKey)
 
       let generatedContent;
       let logType: 'social_ad' | 'social_post';
@@ -87,9 +88,7 @@ export async function POST(request: Request) {
         logType = 'social_post';
       }
 
-      if (uid) {
-        logGeneration(uid, logType, { title, bookDescription, contentType: contentTypeField }, { generatedContent } as Record<string, unknown>, MODEL);
-      }
+      logGeneration(uid, logType, { title, bookDescription, contentType: contentTypeField }, { generatedContent } as Record<string, unknown>, MODEL);
 
       return NextResponse.json({
         success: true,
@@ -97,6 +96,7 @@ export async function POST(request: Request) {
       })
     }
   } catch (error) {
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
     console.error('Error in social-media API route:', error)
     return NextResponse.json(
       {

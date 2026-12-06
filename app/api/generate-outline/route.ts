@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { generateOutline } from '@/app/lib/agents/outline-agent'
 import { logGeneration } from '@/app/lib/agents/generation-logger'
 import { MODEL } from '@/app/lib/agents/openai-client'
-import { checkAndIncrementUsage } from '@/app/lib/billing/usage'
+import { checkAndIncrementUsage, refundUsage } from '@/app/lib/billing/usage'
 import { requireUser } from '@/app/lib/auth/require-user'
 
 interface ChapterContent {
@@ -58,6 +58,7 @@ function parseOutlineContent(title: string, content: string): OutlineData {
 }
 
 export async function POST(request: Request) {
+  let refund: (() => Promise<void>) | undefined
   try {
     const uid = await requireUser(request)
     if (uid instanceof NextResponse) return uid
@@ -80,17 +81,17 @@ export async function POST(request: Request) {
         { status: 429 }
       )
     }
+    refund = () => refundUsage(uid, 'outlines', usageCheck.monthKey)
 
     const content = await generateOutline(title, ageGroup, context, regeneratePrompt)
     const parsedOutline = parseOutlineContent(title, content)
 
-    if (uid) {
-      logGeneration(uid, 'outline', { title }, parsedOutline as unknown as Record<string, unknown>, MODEL);
-    }
+    logGeneration(uid, 'outline', { title }, parsedOutline as unknown as Record<string, unknown>, MODEL);
 
     return NextResponse.json({ outline: parsedOutline })
 
   } catch (error) {
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
     console.error('Error generating outline:', error)
     const errorMessage = error instanceof Error ? error.message : 'Failed to generate outline'
     return NextResponse.json({ error: errorMessage }, { status: 500 })
