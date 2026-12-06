@@ -62,15 +62,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "STRIPE_PRICE_CREATOR is not configured" }, { status: 500 })
     }
 
+    const successUrl = process.env.STRIPE_SUCCESS_URL
+    const cancelUrl = process.env.STRIPE_CANCEL_URL
+    if (!successUrl || !cancelUrl) {
+      console.error("STRIPE_SUCCESS_URL or STRIPE_CANCEL_URL is not set")
+      return NextResponse.json({ error: "Billing is not configured" }, { status: 500 })
+    }
+
     const { email } = await adminAuth.getUser(uid)
     if (!email) {
       return NextResponse.json({ error: "Account has no email" }, { status: 400 })
     }
 
     const stripeCustomerId = await getOrCreateStripeCustomer(uid, email)
-
-    const successUrl = process.env.STRIPE_SUCCESS_URL || "http://localhost:3000/?checkout=success"
-    const cancelUrl = process.env.STRIPE_CANCEL_URL || "http://localhost:3000/?checkout=cancel"
 
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",

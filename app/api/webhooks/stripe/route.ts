@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import Stripe from 'stripe'
 import { adminDb } from '@/app/lib/firebase/admin'
 import { FieldValue } from 'firebase-admin/firestore'
+import { tierForSubscription } from '@/app/lib/billing/subscription-tier'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2024-06-20' })
 
@@ -12,6 +13,34 @@ async function getUserIdByStripeCustomer(customerId: string): Promise<string | n
     .limit(1)
     .get()
   return snap.empty ? null : snap.docs[0].id
+}
+
+type UserData = FirebaseFirestore.DocumentData | undefined
+
+/**
+ * Atomically: skip if event already processed, else compute + write the user update and
+ * create the marker. A failure rolls back both, so Stripe's retry reprocesses the event.
+ * `build` returns the fields to merge; tier fields are dropped for manually granted beta users.
+ */
+async function applyOnce(
+  event: Stripe.Event,
+  userId: string,
+  build: (user: UserData) => Record<string, unknown>
+): Promise<void> {
+  const markerRef = adminDb.collection('processedStripeEvents').doc(event.id)
+  const userRef = adminDb.collection('users').doc(userId)
+
+  await adminDb.runTransaction(async (tx) => {
+    const [marker, userSnap] = await Promise.all([tx.get(markerRef), tx.get(userRef)])
+    if (marker.exists) return
+
+    const user = userSnap.data()
+    const fields = build(user)
+    if (user?.subscriptionTier === 'beta') delete fields.subscriptionTier
+
+    tx.set(userRef, { ...fields, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+    tx.create(markerRef, { type: event.type, createdAt: FieldValue.serverTimestamp() })
+  })
 }
 
 export async function POST(request: Request) {
@@ -42,14 +71,13 @@ export async function POST(request: Request) {
           break
         }
 
-        await adminDb.collection('users').doc(userId).update({
+        await applyOnce(event, userId, () => ({
           subscriptionTier: 'creator',
           subscriptionStatus: 'active',
           stripeCustomerId: session.customer as string,
           stripeSubscriptionId: session.subscription as string,
-          updatedAt: FieldValue.serverTimestamp(),
-        })
-        console.log(`User ${userId} upgraded to creator via checkout`)
+          pastDueSince: null,
+        }))
         break
       }
 
@@ -58,18 +86,14 @@ export async function POST(request: Request) {
         const userId = await getUserIdByStripeCustomer(sub.customer as string)
         if (!userId) break
 
-        if (sub.status === 'active' || sub.status === 'trialing') {
-          await adminDb.collection('users').doc(userId).update({
-            subscriptionTier: 'creator',
-            subscriptionStatus: sub.status,
-            updatedAt: FieldValue.serverTimestamp(),
-          })
-        } else if (sub.status === 'past_due' || sub.status === 'unpaid') {
-          await adminDb.collection('users').doc(userId).update({
-            subscriptionStatus: sub.status,
-            updatedAt: FieldValue.serverTimestamp(),
-          })
-        }
+        await applyOnce(event, userId, (user) => {
+          const { tier, pastDueSince } = tierForSubscription(
+            sub.status,
+            typeof user?.pastDueSince === 'number' ? user.pastDueSince : null,
+            Date.now()
+          )
+          return { subscriptionTier: tier, subscriptionStatus: sub.status, pastDueSince }
+        })
         break
       }
 
@@ -78,13 +102,12 @@ export async function POST(request: Request) {
         const userId = await getUserIdByStripeCustomer(sub.customer as string)
         if (!userId) break
 
-        await adminDb.collection('users').doc(userId).update({
+        await applyOnce(event, userId, () => ({
           subscriptionTier: 'free',
           subscriptionStatus: 'canceled',
           stripeSubscriptionId: FieldValue.delete(),
-          updatedAt: FieldValue.serverTimestamp(),
-        })
-        console.log(`User ${userId} downgraded to free (subscription deleted)`)
+          pastDueSince: null,
+        }))
         break
       }
 
