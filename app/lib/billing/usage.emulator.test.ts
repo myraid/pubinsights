@@ -4,10 +4,12 @@ import { initializeApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 
 // The real admin module builds credentials from service-account env vars. Here we
-// swap in an Admin app with just a demo project id; the Admin SDK talks to the
+// swap in an Admin app with just a demo project id. It is deliberately not
+// 'demo-pubinsights': the rules test clears that project's database in beforeEach,
+// and test files run in parallel; the Admin SDK talks to the
 // emulator automatically when FIRESTORE_EMULATOR_HOST is set.
 vi.mock('@/app/lib/firebase/admin', () => ({
-  adminDb: getFirestore(initializeApp({ projectId: 'demo-pubinsights' })),
+  adminDb: getFirestore(initializeApp({ projectId: 'demo-pubinsights-usage' })),
 }))
 
 import { adminDb } from '@/app/lib/firebase/admin'
@@ -37,9 +39,12 @@ describe('usage quota (emulator)', () => {
 
   it('allows exactly one of 10 parallel calls when at limit-1', async () => {
     await seed(limit - 1)
-    const results = await Promise.all(
+    const settled = await Promise.allSettled(
       Array.from({ length: 10 }, () => checkAndIncrementUsage(uid, 'sections'))
     )
+    const rejected = settled.filter((r) => r.status === 'rejected')
+    expect(rejected, `calls rejected (transaction contention?): ${rejected.map((r) => String((r as PromiseRejectedResult).reason))}`).toHaveLength(0)
+    const results = settled.map((r) => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof checkAndIncrementUsage>>>).value)
     expect(results.filter((r) => r.allowed)).toHaveLength(1)
     expect(results.every((r) => r.monthKey === monthKey)).toBe(true)
     expect(await stored()).toBe(limit)
