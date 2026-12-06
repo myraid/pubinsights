@@ -77,6 +77,34 @@ describe('users/{uid}', () => {
   })
 })
 
+describe('users/{uid} server-owned fields on update', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users/dave'), {
+        email: 'd@example.com',
+        displayName: 'Dave',
+        subscriptionTier: 'creator',
+        usage: { '2026-12': { sections: 5 } },
+      })
+    })
+  })
+
+  it('denies a full-replace setDoc that would wipe usage and tier', async () => {
+    const db = env.authenticatedContext('dave').firestore()
+    await assertFails(setDoc(doc(db, 'users/dave'), { email: 'd@example.com' }))
+  })
+
+  it('allows the owner to update displayName only', async () => {
+    const db = env.authenticatedContext('dave').firestore()
+    await assertSucceeds(updateDoc(doc(db, 'users/dave'), { displayName: 'David' }))
+  })
+
+  it('denies a merge update that sets usage', async () => {
+    const db = env.authenticatedContext('dave').firestore()
+    await assertFails(setDoc(doc(db, 'users/dave'), { usage: {} }, { merge: true }))
+  })
+})
+
 describe('projects/{projectId}/manuscripts/**', () => {
   const base = 'projects/p1/manuscripts/m1'
   const sectionPath = `${base}/chapters/c1/sections/s1`
@@ -99,6 +127,11 @@ describe('projects/{projectId}/manuscripts/**', () => {
   it('lets the owner read but not another user', async () => {
     await assertSucceeds(getDoc(doc(env.authenticatedContext('alice').firestore(), sectionPath)))
     await assertFails(getDoc(doc(env.authenticatedContext('bob').firestore(), sectionPath)))
+  })
+
+  it('denies a non-owner updating a section', async () => {
+    const db = env.authenticatedContext('bob').firestore()
+    await assertFails(updateDoc(doc(db, sectionPath), { content: 'hijacked' }))
   })
 
   it('denies client update of a section to approved', async () => {

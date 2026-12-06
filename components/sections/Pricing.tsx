@@ -249,6 +249,27 @@ export default function Pricing() {
   }
 
   const currentTier = usage?.tier ?? "free"
+  // unpaid/paused/etc. map to the free tier while the Stripe subscription still exists.
+  const hasSubscription = !!usage?.subscriptionStatus && usage.subscriptionStatus !== "canceled"
+  const managePlanButton = (
+    <Button
+      variant="outline"
+      size="lg"
+      className="w-full"
+      onClick={handleManagePlan}
+      disabled={openingPortal}
+      style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
+    >
+      {openingPortal ? (
+        <>
+          <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+          Opening…
+        </>
+      ) : (
+        "Manage plan"
+      )}
+    </Button>
+  )
 
   return (
     <section
@@ -430,15 +451,18 @@ export default function Pricing() {
 
                 {/* CTA button */}
                 {plan.id === "free" ? (
-                  <Button
-                    variant={isCurrentPlan ? "outline" : "default"}
-                    size="lg"
-                    className="w-full"
-                    disabled
-                    style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
-                  >
-                    Current Plan
-                  </Button>
+                  <div className="flex flex-col gap-3">
+                    <Button
+                      variant={isCurrentPlan ? "outline" : "default"}
+                      size="lg"
+                      className="w-full"
+                      disabled
+                      style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
+                    >
+                      Current Plan
+                    </Button>
+                    {currentTier === "free" && hasSubscription && managePlanButton}
+                  </div>
                 ) : isCurrentPlan ? (
                   <div className="flex flex-col gap-3">
                     <Button
@@ -450,25 +474,7 @@ export default function Pricing() {
                     >
                       Current Plan
                     </Button>
-                    {currentTier === "creator" && (
-                      <Button
-                        variant="outline"
-                        size="lg"
-                        className="w-full"
-                        onClick={handleManagePlan}
-                        disabled={openingPortal}
-                        style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
-                      >
-                        {openingPortal ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
-                            Opening…
-                          </>
-                        ) : (
-                          "Manage plan"
-                        )}
-                      </Button>
-                    )}
+                    {(currentTier === "creator" || hasSubscription) && managePlanButton}
                   </div>
                 ) : (
                   <Button

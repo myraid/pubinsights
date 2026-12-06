@@ -35,11 +35,22 @@ async function applyOnce(
     if (marker.exists) return
 
     const user = userSnap.data()
+    const markerFields = { type: event.type, createdAt: FieldValue.serverTimestamp() }
+    // Out-of-order delivery: a stale event must not overwrite newer state.
+    const lastAt = user?.lastStripeEventAt
+    if (typeof lastAt === 'number' && lastAt > event.created) {
+      tx.create(markerRef, markerFields)
+      return
+    }
     const fields = build(user)
     if (user?.subscriptionTier === 'beta') delete fields.subscriptionTier
 
-    tx.set(userRef, { ...fields, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
-    tx.create(markerRef, { type: event.type, createdAt: FieldValue.serverTimestamp() })
+    tx.set(
+      userRef,
+      { ...fields, lastStripeEventAt: event.created, updatedAt: FieldValue.serverTimestamp() },
+      { merge: true }
+    )
+    tx.create(markerRef, markerFields)
   })
 }
 

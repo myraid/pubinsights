@@ -71,6 +71,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Billing is not configured" }, { status: 500 })
     }
 
+    const userData = (await adminDb.collection('users').doc(uid).get()).data() ?? {}
+    if (
+      userData.stripeSubscriptionId &&
+      !['canceled', 'incomplete_expired'].includes(userData.subscriptionStatus as string)
+    ) {
+      return NextResponse.json(
+        { error: 'You already have a subscription. Use Manage plan to update it.' },
+        { status: 409 }
+      )
+    }
+
     const { email } = await adminAuth.getUser(uid)
     if (!email) {
       return NextResponse.json({ error: "Account has no email" }, { status: 400 })
