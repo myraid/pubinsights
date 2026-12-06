@@ -5,6 +5,7 @@ import { PlusCircle, Book, FileText, TrendingUp, ShoppingCart, BarChart3, Share2
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card } from "@/components/ui/card"
+import { toast } from "sonner"
 import { useAuth } from "@/app/context/AuthContext"
 import { createProject, getUserProjects, getProject } from "@/app/lib/firebase/services"
 import type { Project, BookOutline, RelatedBook } from "@/app/types/firebase"
@@ -196,9 +197,9 @@ const MyProjects: React.FC = () => {
           // message: error.message,
           // stack: error.stack
           //});
-          alert(`Failed to load projects: ${error.message}`);
+          toast.error(`Failed to load projects: ${error.message}`);
         } else {
-          alert('Failed to load projects. Please try refreshing the page.');
+          toast.error('Failed to load projects. Please try refreshing the page.');
         }
       } finally {
         setLoading(false);
@@ -228,7 +229,7 @@ const MyProjects: React.FC = () => {
         }
       } catch (error) {
         console.error("Error fetching project details:", error)
-        alert('Failed to load project details. Please try again.')
+        toast.error('Failed to load project details. Please try again.')
       }
     }
 
@@ -255,7 +256,7 @@ const MyProjects: React.FC = () => {
       const errorMessage = error instanceof Error
         ? error.message
         : 'Failed to create project. Please try again.'
-      alert(errorMessage)
+      toast.error(errorMessage)
     } finally {
       setIsAddingProject(false)
     }
