@@ -12,3 +12,9 @@ if [ -n "$want" ] && [ -n "$have" ] && [ "$want" != "$have" ]; then
 fi
 
 npm run verify
+
+if java -version >/dev/null 2>&1; then
+  npm run test:emulator
+else
+  echo "warning: Java not found; skipping emulator tests (npm run test:emulator)" >&2
+fi
