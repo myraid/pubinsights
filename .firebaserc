@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "publisherinsights-9d8a3"
+    "default": "publisherinsights-9d8a3",
+    "staging": "publisherinsights-staging"
   }
 }
