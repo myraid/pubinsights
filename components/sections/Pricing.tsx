@@ -150,6 +150,7 @@ export default function Pricing() {
   const [usage, setUsage] = useState<UsageData | null>(null)
   const [usageLoading, setUsageLoading] = useState(true)
   const [upgrading, setUpgrading] = useState(false)
+  const [openingPortal, setOpeningPortal] = useState(false)
 
   // Check URL params for checkout result on mount
   useEffect(() => {
@@ -229,6 +230,22 @@ export default function Pricing() {
       toast.error((err as Error).message || "Something went wrong. Please try again.")
       setUpgrading(false)
     }
+  }
+
+  async function handleManagePlan() {
+    setOpeningPortal(true)
+    try {
+      const res = await authedFetch("/api/billing-portal", { method: "POST" })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data?.url) {
+        window.location.href = data.url
+        return
+      }
+      toast.error(data?.error || "Could not open billing portal")
+    } catch {
+      toast.error("Could not open billing portal")
+    }
+    setOpeningPortal(false)
   }
 
   const currentTier = usage?.tier ?? "free"
@@ -423,15 +440,36 @@ export default function Pricing() {
                     Current Plan
                   </Button>
                 ) : isCurrentPlan ? (
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    className="w-full"
-                    disabled
-                    style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
-                  >
-                    Current Plan
-                  </Button>
+                  <div className="flex flex-col gap-3">
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      className="w-full"
+                      disabled
+                      style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
+                    >
+                      Current Plan
+                    </Button>
+                    {currentTier === "creator" && (
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        className="w-full"
+                        onClick={handleManagePlan}
+                        disabled={openingPortal}
+                        style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
+                      >
+                        {openingPortal ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+                            Opening…
+                          </>
+                        ) : (
+                          "Manage plan"
+                        )}
+                      </Button>
+                    )}
+                  </div>
                 ) : (
                   <Button
                     size="lg"
