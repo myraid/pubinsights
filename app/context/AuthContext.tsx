@@ -43,35 +43,37 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        setUser(user)
+      try {
+        if (user) {
+          setUser(user)
 
-        // Check if user document exists
-        const userDoc = await getDoc(doc(db, 'users', user.uid))
+          // Check if user document exists
+          const userDoc = await getDoc(doc(db, 'users', user.uid))
 
-        if (!userDoc.exists()) {
-          // Create new user document if it doesn't exist
-          await setDoc(doc(db, 'users', user.uid), {
-            email: user.email,
-            displayName: user.displayName,
-            isPremium: false,
-            subscriptionTier: 'free',
-            operationsCount: 0,
-            createdAt: new Date(),
-            updatedAt: new Date()
-          })
-          setFeatureFlags({})
+          if (!userDoc.exists()) {
+            // Create new user document if it doesn't exist
+            await setDoc(doc(db, 'users', user.uid), {
+              email: user.email,
+              displayName: user.displayName,
+              createdAt: new Date(),
+              updatedAt: new Date()
+            })
+            setFeatureFlags({})
+          } else {
+            const data = userDoc.data()
+            setFeatureFlags(data?.featureFlags ?? {})
+            setSubscriptionTier((data?.subscriptionTier as SubscriptionTier) ?? 'free')
+          }
         } else {
-          const data = userDoc.data()
-          setFeatureFlags(data?.featureFlags ?? {})
-          setSubscriptionTier((data?.subscriptionTier as SubscriptionTier) ?? 'free')
+          setUser(null)
+          setFeatureFlags({})
+          setSubscriptionTier('free')
         }
-      } else {
-        setUser(null)
-        setFeatureFlags({})
-        setSubscriptionTier('free')
+      } catch (e) {
+        console.error('Failed to load or create user document', e)
+      } finally {
+        setLoading(false)
       }
-      setLoading(false)
     })
 
     return () => unsubscribe()

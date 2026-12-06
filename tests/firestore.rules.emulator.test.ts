@@ -48,4 +48,31 @@ describe('users/{uid}', () => {
     const db = env.authenticatedContext('carol').firestore()
     await assertSucceeds(setDoc(doc(db, 'users/carol'), { email: 'c@example.com' }))
   })
+
+  it('allows the exact new-user doc the client creates on first sign-in', async () => {
+    const db = env.authenticatedContext('carol').firestore()
+    await assertSucceeds(
+      setDoc(doc(db, 'users/carol'), {
+        email: 'c@example.com',
+        displayName: 'Carol',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    )
+  })
+
+  it('denies the old new-user shape that included subscriptionTier', async () => {
+    const db = env.authenticatedContext('carol').firestore()
+    await assertFails(
+      setDoc(doc(db, 'users/carol'), {
+        email: 'c@example.com',
+        displayName: 'Carol',
+        isPremium: false,
+        subscriptionTier: 'free',
+        operationsCount: 0,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    )
+  })
 })
