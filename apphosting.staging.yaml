@@ -1,0 +1,6 @@
+# Overrides for the staging backend (environment name: staging).
+# Secrets keep the same names as apphosting.yaml; their values live in the
+# publisherinsights-staging project's Secret Manager (Stripe test-mode keys).
+runConfig:
+  minInstances: 0
+  maxInstances: 2
