@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useState, useEffect } from "react"
-import { PlusCircle, Book, FileText, TrendingUp, ShoppingCart, BarChart3, Share2, FolderOpen, ChevronRight } from "lucide-react"
+import { PlusCircle, Book, BookText, FileText, TrendingUp, ShoppingCart, BarChart3, Share2, FolderOpen, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card } from "@/components/ui/card"
@@ -10,6 +10,7 @@ import { createProject, getUserProjects, getProject } from "@/app/lib/firebase/s
 import type { Project, BookOutline, RelatedBook } from "@/app/types/firebase"
 import type { TrendData, AmazonBook } from "@/types"
 import Image from "next/image"
+import ManuscriptPanel, { useProjectManuscript, manuscriptCardLabel } from "@/components/my-projects/ManuscriptPanel"
 import dynamic from "next/dynamic"
 
 const BRAND = {
@@ -161,7 +162,8 @@ const MyProjects: React.FC = () => {
   const [newProjectTitle, setNewProjectTitle] = useState("")
   const [loading, setLoading] = useState(true)
   const [isAddingProject, setIsAddingProject] = useState(false)
-  const [activeCard, setActiveCard] = useState<'competing' | 'market' | 'trends' | 'outline' | 'social' | null>(null)
+  const [activeCard, setActiveCard] = useState<'competing' | 'market' | 'trends' | 'outline' | 'social' | 'manuscript' | null>(null)
+  const projectManuscript = useProjectManuscript(selectedProject?.id)
 
   // Note: helper functions removed (unused).
 
@@ -466,7 +468,20 @@ const MyProjects: React.FC = () => {
                   onClick={() => setActiveCard(activeCard === 'social' ? null : 'social')}
                 />
               )}
+              {projectManuscript && (
+                <DataCard
+                  icon={<BookText className="w-4 h-4" />}
+                  label="Manuscript"
+                  count={manuscriptCardLabel(projectManuscript)}
+                  isActive={activeCard === 'manuscript'}
+                  onClick={() => setActiveCard(activeCard === 'manuscript' ? null : 'manuscript')}
+                />
+              )}
             </div>
+
+            {activeCard === 'manuscript' && projectManuscript && selectedProject.id && (
+              <ManuscriptPanel projectId={selectedProject.id} data={projectManuscript} />
+            )}
 
             {/* Prompt when no card is active */}
             {!activeCard && (

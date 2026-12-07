@@ -49,16 +49,20 @@ export async function POST(request: NextRequest) {
     const userRef = adminDb.doc(`users/${uid}`)
     const msRef = adminDb.collection(`projects/${projectId}/manuscripts`).doc()
 
-    // Cap check and creation in one transaction; the write to the user doc makes
+    // Cap checks and creation in one transaction; the write to the user doc makes
     // concurrent creations conflict so the retry sees the first book.
-    const capped = await adminDb.runTransaction(async (tx) => {
+    const refused = await adminDb.runTransaction(async (tx): Promise<'project' | 'plan' | null> => {
+      // One manuscript per project, for every user.
+      const inProject = await tx.get(adminDb.collection(`projects/${projectId}/manuscripts`).limit(1))
+      if (!inProject.empty) return 'project'
+
       const userDoc = await tx.get(userRef)
       const tier = (userDoc.data()?.subscriptionTier ?? 'free') as SubscriptionTier
       if (!TIER_LIMITS[tier].unlimited) {
         const existing = await tx.get(
           adminDb.collectionGroup('manuscripts').where('userId', '==', uid).limit(1)
         )
-        if (!existing.empty) return true
+        if (!existing.empty) return 'plan'
       }
 
       tx.set(userRef, { updatedAt: FieldValue.serverTimestamp() }, { merge: true })
@@ -98,10 +102,16 @@ export async function POST(request: NextRequest) {
           updatedAt: FieldValue.serverTimestamp(),
         })
       }
-      return false
+      return null
     })
 
-    if (capped) {
+    if (refused === 'project') {
+      return NextResponse.json(
+        { error: 'This project already has a manuscript.' },
+        { status: 409 }
+      )
+    }
+    if (refused === 'plan') {
       return NextResponse.json(
         { error: 'Your plan includes one book.' },
         { status: 403 }

@@ -3,6 +3,7 @@ import { adminDb } from '@/app/lib/firebase/admin'
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, NumberFormat } from 'docx'
 import { htmlToDocxParagraphs } from '@/app/lib/export/html-to-docx'
 import { requireUser } from '@/app/lib/auth/require-user'
+import { draftChapterContent } from '@/app/lib/manuscript/progress'
 
 export const maxDuration = 30
 
@@ -50,25 +51,36 @@ export async function POST(req: NextRequest) {
 
     const bookTitle = ms.outlineSnapshot?.Title || ms.title
 
-    // Build chapter sections
-    const chapterSections = chapSnap.docs
-      .filter(d => draft || d.data().status === 'complete')
-      .filter(d => d.data().content)
-      .map(d => {
+    // Build chapter sections. A draft also includes the written sections of
+    // unfinished chapters; the final export takes finished chapters only.
+    const chapters = await Promise.all(
+      chapSnap.docs.map(async (d) => {
         const ch = d.data()
-        return {
-          properties: {},
-          children: [
-            new Paragraph({
-              children: [new TextRun({ text: `Chapter ${ch.chapterNumber}: ${ch.title}`, bold: true, size: 48, font: 'Georgia' })],
-              heading: HeadingLevel.HEADING_1,
-              pageBreakBefore: true,
-              spacing: { after: 400 },
-            }),
-            ...htmlToDocxParagraphs(ch.content),
-          ],
-        }
+        if (ch.status === 'complete') return { ch, body: draftChapterContent(ch as { status: string; content?: string }, []) }
+        if (!draft) return { ch, body: null }
+        const secSnap = await d.ref.collection('sections').get()
+        const sections = secSnap.docs.map((s) => s.data() as { sectionNumber: number; status: string; content?: string })
+        return { ch, body: draftChapterContent(ch as { status: string; content?: string }, sections) }
       })
+    )
+
+    const chapterSections = chapters
+      .filter((c): c is { ch: typeof c.ch; body: NonNullable<typeof c.body> } => c.body !== null)
+      .map(({ ch, body }) => ({
+        properties: {},
+        children: [
+          new Paragraph({
+            children: [
+              new TextRun({ text: `Chapter ${ch.chapterNumber}: ${ch.title}`, bold: true, size: 48, font: 'Georgia' }),
+              ...(body.draftNote ? [new TextRun({ text: ` (${body.draftNote})`, italics: true, size: 28, font: 'Georgia', color: '999999' })] : []),
+            ],
+            heading: HeadingLevel.HEADING_1,
+            pageBreakBefore: true,
+            spacing: { after: 400 },
+          }),
+          ...htmlToDocxParagraphs(body.content),
+        ],
+      }))
 
     // Title page
     const titleSection = {

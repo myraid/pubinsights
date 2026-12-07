@@ -12,6 +12,7 @@ import {
   DropdownMenuItem, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 import { useAuth } from "@/app/context/AuthContext"
+import { useNavigation } from "@/app/context/NavigationContext"
 import { authedFetch } from "@/app/lib/authed-fetch"
 import {
   getUserProjects,
@@ -26,6 +27,7 @@ import type { Project, ProjectOutline, Manuscript, ChapterDocument, Section, Sty
 import { DEFAULT_TARGET_WORDS_PER_CHAPTER } from "@/app/types/firebase"
 import { WORDS_PER_PAGE, pagesToWords, normalizeBookWords } from "@/app/lib/manuscript/length"
 import { toast } from "sonner"
+import { downloadManuscriptDocx } from "@/app/lib/manuscript/download"
 import { stripHighlightMarks } from "@/app/lib/html-marks"
 import CollapsibleChapterNav from "@/components/book-writer/CollapsibleChapterNav"
 import dynamic from "next/dynamic"
@@ -38,6 +40,7 @@ type SectionWithId = Section & { id: string }
 
 export default function BookWriter() {
   const { user, subscriptionTier } = useAuth()
+  const { pendingWriterProjectId, clearPendingWriterProject } = useNavigation()
 
   // Project & outline selection
   const [projects, setProjects] = useState<Project[]>([])
@@ -110,11 +113,31 @@ export default function BookWriter() {
       .then(chs => {
         const typed = chs as ChapterWithId[]
         setChapters(typed)
-        if (typed.length > 0) handleSelectChapter(typed[0].id)
+        // Open where the author left off: the first unfinished chapter they can write.
+        const allowed = typed.filter(c => maxAllowedChapter === undefined || c.chapterNumber <= maxAllowedChapter)
+        const resume = allowed.find(c => c.status !== 'complete') ?? typed[0]
+        if (resume) handleSelectChapter(resume.id)
       })
       .catch(() => toast.error("Failed to load chapters"))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProject, activeManuscript])
+
+  // Another section asked to open a project here (My Projects > Continue writing).
+  useEffect(() => {
+    if (!user || !pendingWriterProjectId) return
+    const open = (list: Project[]) => {
+      const project = list.find(p => p.id === pendingWriterProjectId)
+      if (project) handleSelectProject(project)
+      clearPendingWriterProject()
+    }
+    const known = projects.find(p => p.id === pendingWriterProjectId)
+    if (known) { open(projects); return }
+    // The list loads once on mount, so a project made since then needs a refetch.
+    getUserProjects(user.uid)
+      .then(p => { setProjects(p as Project[]); open(p as Project[]) })
+      .catch(() => { toast.error("Failed to open project"); clearPendingWriterProject() })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, pendingWriterProjectId])
 
   // Filter projects that have outlines
   const projectsWithOutlines = projects.filter(
@@ -554,23 +577,7 @@ export default function BookWriter() {
   const handleExportDocx = async () => {
     if (!user || !selectedProject || !activeManuscript) return
     try {
-      const res = await authedFetch('/api/export-manuscript', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          projectId: selectedProject.id,
-          manuscriptId: activeManuscript.id,
-          draft: activeManuscript.status !== 'complete',
-        }),
-      })
-      if (!res.ok) throw new Error('Export failed')
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${activeManuscript.title}.docx`
-      a.click()
-      URL.revokeObjectURL(url)
+      await downloadManuscriptDocx(selectedProject.id, activeManuscript)
       toast.success('Manuscript exported!')
     } catch {
       toast.error('Failed to export manuscript')

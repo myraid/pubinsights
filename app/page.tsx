@@ -2,6 +2,7 @@
 
 import { useState, type ComponentType } from "react"
 import { useAuth } from "./context/AuthContext"
+import { NavigationContext } from "./context/NavigationContext"
 import { Card } from "@/components/ui/card"
 import BookResearch from "@/components/sections/BookResearch"
 import BookOutline from "@/components/sections/BookOutline"
@@ -77,6 +78,7 @@ function BookWriterGate({ onUpgrade }: { onUpgrade: () => void }) {
 export default function Home() {
   const { user, loading, subscriptionTier } = useAuth()
   const [activeSection, setActiveSection] = useState<string>("My Projects")
+  const [pendingWriterProjectId, setPendingWriterProjectId] = useState<string | null>(null)
 
   if (loading) {
     return null
@@ -122,13 +124,24 @@ export default function Home() {
           ))}
         </div>
 
-        <Card className="overflow-hidden bg-white/90 shadow-sm">
-          {sections.map((section) => (
-            <div key={section.name} style={{ display: activeSection === section.name ? "block" : "none" }}>
-              <section.component />
-            </div>
-          ))}
-        </Card>
+        <NavigationContext.Provider
+          value={{
+            openInBookWriter: (projectId) => {
+              setPendingWriterProjectId(projectId)
+              setActiveSection("Book Writer")
+            },
+            pendingWriterProjectId,
+            clearPendingWriterProject: () => setPendingWriterProjectId(null),
+          }}
+        >
+          <Card className="overflow-hidden bg-white/90 shadow-sm">
+            {sections.map((section) => (
+              <div key={section.name} style={{ display: activeSection === section.name ? "block" : "none" }}>
+                <section.component />
+              </div>
+            ))}
+          </Card>
+        </NavigationContext.Provider>
       </main>
     </div>
   )

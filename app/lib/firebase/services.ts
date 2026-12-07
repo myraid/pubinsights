@@ -9,6 +9,7 @@ import {
   where,
   orderBy,
   limit,
+  onSnapshot,
   Timestamp,
   increment,
   deleteDoc
@@ -689,6 +690,35 @@ export const getProjectManuscripts = async (projectId: string) => {
   );
   const snapshot = await getDocs(q);
   return snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+};
+
+/**
+ * Live view of a project's manuscript (a project holds one) and its chapters.
+ * Calls back with null while the project has none. Returns an unsubscribe function.
+ */
+export const watchProjectManuscript = (
+  projectId: string,
+  onChange: (value: { manuscript: { id: string } & Record<string, unknown>; chapters: ({ id: string } & Record<string, unknown>)[] } | null) => void,
+  onError: (e: Error) => void
+): (() => void) => {
+  let stopChapters: (() => void) | undefined;
+  const stopManuscript = onSnapshot(
+    query(collection(db, 'projects', projectId, 'manuscripts'), orderBy('createdAt', 'desc'), limit(1)),
+    (snap) => {
+      stopChapters?.();
+      stopChapters = undefined;
+      const msDoc = snap.docs[0];
+      if (!msDoc) { onChange(null); return; }
+      const manuscript = { id: msDoc.id, ...msDoc.data() };
+      stopChapters = onSnapshot(
+        query(collection(db, 'projects', projectId, 'manuscripts', msDoc.id, 'chapters'), orderBy('chapterNumber', 'asc')),
+        (chs) => onChange({ manuscript, chapters: chs.docs.map(d => ({ id: d.id, ...d.data() })) }),
+        onError
+      );
+    },
+    onError
+  );
+  return () => { stopChapters?.(); stopManuscript(); };
 };
 
 export const getManuscript = async (projectId: string, manuscriptId: string) => {
