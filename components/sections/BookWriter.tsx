@@ -125,6 +125,8 @@ export default function BookWriter() {
   // Another section asked to open a project here (My Projects > Continue writing).
   useEffect(() => {
     if (!user || !pendingWriterProjectId) return
+    // Already open here: keep the manuscript as it is.
+    if (selectedProject?.id === pendingWriterProjectId) { clearPendingWriterProject(); return }
     const open = (list: Project[]) => {
       const project = list.find(p => p.id === pendingWriterProjectId)
       if (project) handleSelectProject(project)
