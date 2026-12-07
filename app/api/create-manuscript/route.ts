@@ -5,6 +5,7 @@ import { requireUser } from '@/app/lib/auth/require-user'
 import { TIER_LIMITS } from '@/app/lib/billing/tiers'
 import type { SubscriptionTier } from '@/app/lib/billing/tiers'
 import { DEFAULT_TARGET_WORDS_PER_CHAPTER } from '@/app/types/firebase'
+import { normalizeBookWords } from '@/app/lib/manuscript/length'
 
 interface OutlineChapter {
   Chapter: number
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest) {
     const uid = await requireUser(request)
     if (uid instanceof NextResponse) return uid
 
-    const { projectId, title, outlineSnapshot, aiContext, targetWordsPerChapter } = await request.json()
+    const { projectId, title, outlineSnapshot, aiContext, targetWordsPerChapter, targetBookWords } = await request.json()
 
     if (!projectId || !title || !Array.isArray(outlineSnapshot?.Chapters)) {
       return NextResponse.json(
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
       typeof targetWordsPerChapter === 'number' && targetWordsPerChapter > 0
         ? targetWordsPerChapter
         : DEFAULT_TARGET_WORDS_PER_CHAPTER
+    const bookWords = normalizeBookWords(targetBookWords)
 
     const userRef = adminDb.doc(`users/${uid}`)
     const msRef = adminDb.collection(`projects/${projectId}/manuscripts`).doc()
@@ -69,7 +71,10 @@ export async function POST(request: NextRequest) {
         completedChapters: 0,
         totalWordCount: 0,
         outlineSnapshot,
-        targetWordsPerChapter: words,
+        // With a book target, the even split is the per-chapter default; the planner
+        // rebalances it chapter by chapter (see chapterBaseline).
+        targetWordsPerChapter: bookWords ? Math.round(bookWords / chapters.length) : words,
+        targetBookWords: bookWords,
         aiContext: typeof aiContext === 'string' ? aiContext.trim() : '',
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),

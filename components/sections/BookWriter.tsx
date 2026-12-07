@@ -6,6 +6,7 @@ import {
   ArrowLeft, BookText, Lock
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   DropdownMenu, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuTrigger
@@ -19,8 +20,11 @@ import {
   getAllChapters,
   getAllSections,
   saveSection,
+  setManuscriptBookLength,
 } from "@/app/lib/firebase/services"
 import type { Project, ProjectOutline, Manuscript, ChapterDocument, Section, StyleProfile } from "@/app/types/firebase"
+import { DEFAULT_TARGET_WORDS_PER_CHAPTER } from "@/app/types/firebase"
+import { WORDS_PER_PAGE, pagesToWords, normalizeBookWords } from "@/app/lib/manuscript/length"
 import { toast } from "sonner"
 import { stripHighlightMarks } from "@/app/lib/html-marks"
 import CollapsibleChapterNav from "@/components/book-writer/CollapsibleChapterNav"
@@ -48,6 +52,10 @@ export default function BookWriter() {
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null)
   const [creatingManuscript, setCreatingManuscript] = useState(false)
   const [manuscriptAIContext, setManuscriptAIContext] = useState("")
+  const [bookPages, setBookPages] = useState("")
+  // Book length on an existing manuscript: null = not editing, otherwise the pages typed so far
+  const [editingPages, setEditingPages] = useState<string | null>(null)
+  const [savingLength, setSavingLength] = useState(false)
 
   // Section state
   const [sections, setSections] = useState<SectionWithId[]>([])
@@ -170,7 +178,7 @@ export default function BookWriter() {
         user.uid,
         selectedOutline.title,
         outlineSnapshot,
-        { aiContext: manuscriptAIContext }
+        { aiContext: manuscriptAIContext, targetBookWords: pagesToWords(Number(bookPages)) }
       )
       toast.success("Manuscript created! Start writing your chapters.")
 
@@ -179,11 +187,36 @@ export default function BookWriter() {
       const newMs = (ms as ManuscriptWithId[]).find(m => m.id === msId)
       if (newMs) setActiveManuscript(newMs)
       setManuscriptAIContext("")
+      setBookPages("")
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to create manuscript")
       console.error(e)
     } finally {
       setCreatingManuscript(false)
+    }
+  }
+
+  const handleSaveBookLength = async () => {
+    if (!selectedProject || !activeManuscript || editingPages === null) return
+    const typed = editingPages.trim()
+    const words = typed === "" ? null : normalizeBookWords(pagesToWords(Number(typed)))
+    if (typed !== "" && words === null) {
+      toast.error("Enter a number of pages, or leave it empty to clear the book length.")
+      return
+    }
+    setSavingLength(true)
+    try {
+      await setManuscriptBookLength(selectedProject.id, activeManuscript.id, words)
+      const updated = { ...activeManuscript, targetBookWords: words }
+      setActiveManuscript(updated)
+      setManuscripts(prev => prev.map(m => (m.id === updated.id ? updated : m)))
+      setEditingPages(null)
+      toast.success(words === null ? "Book length cleared." : "Book length saved. It applies to chapters not yet planned.")
+    } catch (e) {
+      toast.error("Could not save the book length.")
+      console.error(e)
+    } finally {
+      setSavingLength(false)
     }
   }
 
@@ -657,6 +690,35 @@ export default function BookWriter() {
                   <>
                     <div>
                       <label
+                        htmlFor="manuscript-book-pages"
+                        className="block text-sm font-medium text-gray-700 mb-2"
+                      >
+                        Book length <span className="text-gray-400 font-normal">(optional)</span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id="manuscript-book-pages"
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={400}
+                          value={bookPages}
+                          onChange={(e) => setBookPages(e.target.value)}
+                          placeholder="e.g. 100"
+                          className="w-28 border-purple-200 focus-visible:ring-purple-400"
+                        />
+                        <span className="text-sm text-gray-500">
+                          printed pages
+                          {pagesToWords(Number(bookPages)) ? ` (about ${pagesToWords(Number(bookPages))!.toLocaleString()} words)` : ""}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-400 mt-1.5">
+                        Spread across the chapters by how much each one has to cover. Leave empty for about {DEFAULT_TARGET_WORDS_PER_CHAPTER.toLocaleString()} words per chapter.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label
                         htmlFor="manuscript-ai-context"
                         className="block text-sm font-medium text-gray-700 mb-2"
                       >
@@ -666,12 +728,12 @@ export default function BookWriter() {
                         id="manuscript-ai-context"
                         value={manuscriptAIContext}
                         onChange={(e) => setManuscriptAIContext(e.target.value)}
-                        placeholder="e.g. Write in second-person, conversational tone. Aim for ~5000 words per chapter. Audience: first-time entrepreneurs."
+                        placeholder="e.g. Write in second-person, conversational tone. Audience: first-time entrepreneurs."
                         rows={4}
                         className="w-full text-sm border border-purple-200 rounded-md p-3 resize-none focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 placeholder:text-gray-400"
                       />
                       <p className="text-xs text-gray-400 mt-1.5">
-                        Baseline: ~2,500 words per chapter, scaled by the AI to the substance of each chapter (lighter for intros and conclusions, fuller for the meat of the book). Use this for voice, audience, and overall length. Book-wide requests (for example, recipes across the book) are allocated to the sections they belong in — they are not copied into every section.
+                        Use this for voice and audience. Book-wide requests (for example, recipes across the book) are allocated to the sections they belong in — they are not copied into every section.
                       </p>
                     </div>
 
@@ -719,7 +781,50 @@ export default function BookWriter() {
             {activeManuscript.totalWordCount?.toLocaleString() || 0} words
             {" \u00B7 "}
             {activeManuscript.completedChapters}/{activeManuscript.totalChapters} chapters
+            {editingPages === null ? (
+              <>
+              {" \u00B7 "}
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingPages(
+                    activeManuscript.targetBookWords
+                      ? String(Math.round(activeManuscript.targetBookWords / WORDS_PER_PAGE))
+                      : ""
+                  )
+                }
+                className="underline decoration-dotted underline-offset-2 hover:text-purple-700"
+              >
+                {activeManuscript.targetBookWords
+                  ? `target ~${Math.round(activeManuscript.targetBookWords / WORDS_PER_PAGE)} pages`
+                  : "set book length"}
+              </button>
+              </>
+            ) : null}
           </p>
+          {editingPages !== null && (
+            <div className="mt-1 flex items-center gap-2">
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                aria-label="Book length in printed pages"
+                value={editingPages}
+                onChange={(e) => setEditingPages(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") handleSaveBookLength() }}
+                placeholder="pages"
+                className="h-7 w-20 text-xs border-purple-200 focus-visible:ring-purple-400"
+                autoFocus
+              />
+              <span className="text-xs" style={{ color: "#6E6E6E" }}>printed pages</span>
+              <Button size="sm" onClick={handleSaveBookLength} disabled={savingLength} className="h-7 text-xs bg-purple-600 hover:bg-purple-700">
+                {savingLength ? <Loader2 className="h-3 w-3 animate-spin" /> : "Save"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditingPages(null)} disabled={savingLength} className="h-7 text-xs">
+                Cancel
+              </Button>
+            </div>
+          )}
         </div>
         <Button variant="outline" size="sm" onClick={handleExportDocx} className="text-xs" style={{ borderColor: "rgba(153,0,204,0.3)", color: "#8400B8" }}>
           Export DOCX

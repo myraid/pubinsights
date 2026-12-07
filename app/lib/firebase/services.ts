@@ -662,6 +662,7 @@ export const createManuscript = async (
   options?: {
     aiContext?: string;
     targetWordsPerChapter?: number;
+    targetBookWords?: number;
   }
 ) => {
   const res = await authedFetch('/api/create-manuscript', {
@@ -673,6 +674,7 @@ export const createManuscript = async (
       outlineSnapshot,
       aiContext: options?.aiContext,
       targetWordsPerChapter: options?.targetWordsPerChapter,
+      targetBookWords: options?.targetBookWords,
     }),
   });
   const data = await res.json();
@@ -770,6 +772,18 @@ export const saveStyleProfile = async (
 ) => {
   const msRef = doc(db, 'projects', projectId, 'manuscripts', manuscriptId)
   await updateDoc(msRef, { styleProfile, updatedAt: Timestamp.now() })
+}
+
+// ── Book Length ──
+
+/** Sets or clears (null) the whole-book word target. Chapters planned after this use it. */
+export const setManuscriptBookLength = async (
+  projectId: string,
+  manuscriptId: string,
+  targetBookWords: number | null
+) => {
+  const msRef = doc(db, 'projects', projectId, 'manuscripts', manuscriptId)
+  await updateDoc(msRef, { targetBookWords, updatedAt: Timestamp.now() })
 }
 
 // ── Save Manuscript to Project ──

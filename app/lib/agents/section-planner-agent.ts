@@ -10,6 +10,10 @@ interface PlanSectionsParams {
   previousChapterTitles: string[]
   /** Per-chapter word budget. Drives section count and per-section word targets. */
   targetChapterWords: number
+  /** Present when the author set a whole-book length; lets the planner see the running total. */
+  bookBudget?: { bookTargetWords: number; wordsSoFar: number }
+  /** Section plans of the chapters already written, oldest first. */
+  earlierSections?: { chapterNumber: number; title: string; brief: string }[]
   /** Manuscript-level voice/audience/length. Must not be treated as each section's coverage brief. */
   authorContext?: string
   /** Unique subsection briefs from the book outline, if the author defined them. */
@@ -54,7 +58,22 @@ Other rules:
 - Chapter summary and manuscript author context are NOT the writing brief for every section. Summary is the chapter through-line (tone of the arc). Author context is voice, audience, and length — not a coverage assignment to repeat in each outlineContext.
 - Book-wide content requests (recipes, how-tos, exercises, case studies, etc.) must be ALLOCATED: put them only in the section(s) whose unique brief naturally includes that content. Never instruct every section to include the same recipes or how-to blocks.
 
-If the author has provided custom context for voice, length, or audience, weight that ABOVE the length defaults. Do not let it override unique per-section coverage.
+The book's framework:
+- If the book is built around a named framework or series (seven mirrors, five pillars, twelve steps), the first section's outlineContext must say where this chapter sits in it, numbered from the outline. Count only the chapters that belong to the series; an introduction or conclusion is not part of it. The last section's outlineContext should tie the chapter back to the framework.
+
+Exercises and practices:
+- Plan exercises, practices, or journaling prompts only when the book's genre or the author context calls for them.
+- When they belong, plan at most 1-2 per chapter, each in the one section where it fits, and name its type in that outlineContext (for example: unsent letter, two-column inventory, body scan, guided dialogue, daily observation log).
+- Vary the types across the book. Do not repeat a type already used in the EARLIER CHAPTER PLANS unless the author asked for a recurring practice.
+- Exception: in a workbook, cookbook, or other practice-based book, the exercises or recipes are the content; plan them as the subject requires.
+
+Stories and real-world examples:
+- A story is optional. Assign one only when a specific real person or event would make a section's point clearer than explanation alone. Never assign one to fill a quota; most sections need none.
+- Never assign stories in cookbooks, recipe, apothecary or remedy books, workbooks, or other reference and how-to books.
+- Only real, well-known, publicly documented stories: a historical figure, a published memoir, a well-documented event. Never invented, composite, or hypothetical people.
+- When you assign one, name it in that section's outlineContext (who, what, roughly when), and do not reuse a story already assigned in the EARLIER CHAPTER PLANS.
+
+If the author has provided custom context for voice, length, or audience, weight that ABOVE the length defaults. Do not let it override unique per-section coverage. Exception: when a BOOK LENGTH target is given, it overrides the sizing philosophy, the hard limits above, and any length in the author context; follow the limits stated with it.
 
 Return valid JSON only, no prose, no markdown fences:
 {
@@ -80,7 +99,10 @@ export async function planSections(params: PlanSectionsParams): Promise<PlannedS
   // everything in between is the body.
   const positionRatio = (params.chapterNumber - 1) / Math.max(1, params.totalChapters - 1)
   let positionCue: string
-  if (isFirstChapter) {
+  if (params.bookBudget) {
+    // The book budget already sets this chapter's share; position cues would push it off.
+    positionCue = 'Size near the baseline; the book length budget already accounts for chapter position. Vary only for this chapter\'s substance.'
+  } else if (isFirstChapter) {
     positionCue = 'OPENING — orient the reader; lean lighter than baseline.'
   } else if (isLastChapter) {
     positionCue = 'CLOSING — synthesize and conclude; lean lighter than baseline.'
@@ -91,6 +113,10 @@ export async function planSections(params: PlanSectionsParams): Promise<PlannedS
   } else {
     positionCue = 'MIDDLE / "MEAT OF THE BOOK" — this is where depth belongs. Expand beyond baseline if the topic warrants it.'
   }
+
+  // With a book target the chapter must stay close to its share so the book lands on
+  // its total; without one, the planner keeps its wider 0.5x-2x room.
+  const [minRatio, maxRatio] = params.bookBudget ? [0.75, 1.33] : [0.5, 2]
 
   let userMessage = `Book: "${params.bookTitle}"
 Chapter ${params.chapterNumber} of ${params.totalChapters}: "${params.chapterTitle}"
@@ -106,7 +132,21 @@ Previous chapters: ${params.previousChapterTitles.join(', ') || 'None (this is t
 CHAPTER POSITION: ${positionCue}
 
 BASELINE WORD TARGET: ~${target} words.
-Adjust up or down based on the chapter's substance. Hard limits: minimum ${Math.round(target * 0.5)} words, maximum ${target * 2} words.`
+Adjust up or down based on the chapter's substance. Hard limits: minimum ${Math.round(target * minRatio)} words, maximum ${Math.round(target * maxRatio)} words.`
+
+  if (params.bookBudget) {
+    const { bookTargetWords, wordsSoFar } = params.bookBudget
+    const chaptersLeft = params.totalChapters - params.chapterNumber + 1
+    userMessage += `\n\nBOOK LENGTH: the author wants about ${bookTargetWords} words in total. ${params.chapterNumber - 1} earlier chapter(s) used ${wordsSoFar} words, leaving about ${Math.max(0, bookTargetWords - wordsSoFar)} words for the remaining ${chaptersLeft} chapter(s), this one included. The baseline above already reflects that; size this chapter so the book lands near its total. This target takes precedence over any length mentioned in the author context.`
+  }
+
+  if (params.earlierSections && params.earlierSections.length > 0) {
+    userMessage += `\n\nEARLIER CHAPTER PLANS (already written; vary exercise types against these and do not reuse their stories):\n`
+    userMessage += params.earlierSections
+      .slice(-80)
+      .map((s) => `Ch ${s.chapterNumber} — ${s.title}: ${truncateWords(s.brief, 40)}`)
+      .join('\n')
+  }
 
   if (isFirstChapter) {
     userMessage += '\n\nThis is the FIRST chapter. The opening section should orient the reader to the book\'s purpose and scope.'
@@ -144,6 +184,11 @@ Adjust up or down based on the chapter's substance. Hard limits: minimum ${Math.
   )
 
   return ensureDistinctOutlineContexts(parsed.sections)
+}
+
+function truncateWords(text: string, maxWords: number): string {
+  const words = text.split(/\s+/).filter(Boolean)
+  return words.length <= maxWords ? words.join(' ') : words.slice(0, maxWords).join(' ') + '...'
 }
 
 function ensureDistinctOutlineContexts(sections: PlannedSection[]): PlannedSection[] {
