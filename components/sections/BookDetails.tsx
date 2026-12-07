@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
 import { Link, Star, DollarSign, BookOpen } from "lucide-react"
 import Image from "next/image"
-import { useAuth } from "@/app/context/AuthContext"
+import { authedFetch } from "@/app/lib/authed-fetch"
 
 interface BookDetailsProps {
   onBookDetailsFetched: (details: {
@@ -30,7 +30,6 @@ interface BookDetails {
 }
 
 export default function BookDetails({ onBookDetailsFetched }: BookDetailsProps) {
-  const { user } = useAuth()
   const [bookUrl, setBookUrl] = useState("")
   const [loading, setLoading] = useState(false)
   const [bookData, setBookData] = useState<{
@@ -50,12 +49,12 @@ export default function BookDetails({ onBookDetailsFetched }: BookDetailsProps) 
 
     setLoading(true)
     try {
-      const response = await fetch("/api/my-book", {
+      const response = await authedFetch("/api/my-book", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ bookUrl, userId: user?.uid }),
+        body: JSON.stringify({ bookUrl }),
       })
 
       if (!response.ok) {

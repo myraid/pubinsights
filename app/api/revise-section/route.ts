@@ -3,19 +3,27 @@ import { adminDb } from '@/app/lib/firebase/admin'
 import { FieldValue } from 'firebase-admin/firestore'
 import { ContextBuilder } from '@/app/lib/context/context-builder'
 import { reviseSection } from '@/app/lib/agents/revision-agent'
-import { checkAndIncrementUsage, checkChapterAccess } from '@/app/lib/billing/usage'
+import { checkAndIncrementUsage, checkChapterAccess, refundUsage } from '@/app/lib/billing/usage'
 import { stripHighlightMarks } from '@/app/lib/html-marks'
+import { requireUser } from '@/app/lib/auth/require-user'
+import { isLeaseActive } from '@/app/lib/manuscript/lease'
+import { fencedRelease, fencedUpdate } from '@/app/lib/manuscript/fenced'
 
 export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
+  let refund: (() => Promise<void>) | undefined
+  let release: (() => Promise<void>) | undefined
   try {
-    const { userId, projectId, manuscriptId, chapterId, sectionId, comments, content } =
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
+
+    const { projectId, manuscriptId, chapterId, sectionId, comments, content } =
       await request.json()
 
-    if (!userId || !projectId || !manuscriptId || !chapterId || !sectionId) {
+    if (!projectId || !manuscriptId || !chapterId || !sectionId) {
       return NextResponse.json(
-        { error: 'Missing required fields: userId, projectId, manuscriptId, chapterId, sectionId' },
+        { error: 'Missing required fields: projectId, manuscriptId, chapterId, sectionId' },
         { status: 400 }
       )
     }
@@ -29,17 +37,8 @@ export async function POST(request: NextRequest) {
 
     // Verify ownership
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
-    if (!projectDoc.exists || projectDoc.data()!.userId !== userId) {
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
-    }
-
-    // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(userId, 'sections')
-    if (!usageCheck.allowed) {
-      return NextResponse.json(
-        { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
-        { status: 429 }
-      )
     }
 
     const basePath = `projects/${projectId}/manuscripts/${manuscriptId}`
@@ -49,7 +48,7 @@ export async function POST(request: NextRequest) {
     if (!chapDoc.exists) {
       return NextResponse.json({ error: 'Chapter not found' }, { status: 404 })
     }
-    const chapterAccess = await checkChapterAccess(userId, chapDoc.data()!.chapterNumber)
+    const chapterAccess = await checkChapterAccess(uid, chapDoc.data()!.chapterNumber)
     if (!chapterAccess.allowed) {
       return NextResponse.json({ error: chapterAccess.reason, tier: chapterAccess.tier }, { status: 403 })
     }
@@ -63,12 +62,48 @@ export async function POST(request: NextRequest) {
     }
     const sec = secDoc.data()!
 
-    if (sec.status !== 'review') {
+    // Claim the section atomically so a double submit makes one revision and one
+    // charge. A `generating` section whose lease expired (crashed run) is claimable
+    // too, provided it has content to revise.
+    const token = Date.now()
+    const claimed = await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(adminDb.doc(sectionPath))
+      const cur = snap.data()
+      if (!cur) return false
+      const revisable =
+        cur.status === 'review' ||
+        (cur.status === 'generating' &&
+          !isLeaseActive(cur.status, cur.generationStartedAt, Date.now()) &&
+          !!cur.content)
+      if (!revisable) return false
+      tx.update(adminDb.doc(sectionPath), {
+        status: 'generating',
+        generationStartedAt: token,
+        updatedAt: FieldValue.serverTimestamp(),
+      })
+      return true
+    })
+    if (!claimed) {
       return NextResponse.json(
-        { error: `Section must be in "review" status to revise. Current status: ${sec.status}` },
+        { error: 'Section must be in "review" status to revise, and not already being processed.' },
         { status: 409 }
       )
     }
+    // Every failure path past this point puts the section back in review
+    release = async () => {
+      await fencedRelease(sectionPath, token, () => 'review')
+    }
+
+    // Charge only after a successful claim
+    const usageCheck = await checkAndIncrementUsage(uid, 'sections')
+    if (!usageCheck.allowed) {
+      await release()
+      return NextResponse.json(
+        { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
+        { status: 429 }
+      )
+    }
+    refund = () => refundUsage(uid, 'sections', usageCheck.monthKey)
 
     // Build context
     const ctx = await ContextBuilder.forRevision(
@@ -91,42 +126,42 @@ export async function POST(request: NextRequest) {
     const result = await reviseSection(ctx)
     const cleanedContent = stripHighlightMarks(result.content)
 
-    // Save old content to revisionHistory (cap at 10)
-    const revisionEntry = {
-      version: (sec.revisionCount || 0) + 1,
-      content: sec.content,
-      resolvedComments: comments.map((c: { id?: string }) => c.id).filter(Boolean),
-      createdAt: new Date(),
-    }
-
-    let revisionHistory = sec.revisionHistory || []
-    revisionHistory.push(revisionEntry)
-    if (revisionHistory.length > 10) {
-      revisionHistory = revisionHistory.slice(revisionHistory.length - 10)
-    }
-
-    // Mark addressed comments as resolved
-    const updatedComments = (sec.comments || []).map(
-      (c: { id?: string; status: string; selectedText: string; authorFeedback: string }) => {
-        const wasAddressed = comments.some(
-          (submitted: { selectedText?: string; id?: string }) =>
-            submitted.id === c.id || submitted.selectedText === c.selectedText
-        )
-        if (wasAddressed) {
-          return { ...c, status: 'resolved' }
-        }
-        return c
-      }
-    )
-
-    await adminDb.doc(sectionPath).update({
+    // Save, only if our claim is still current. History and comments are built from
+    // the section as it is now, not the pre-claim read.
+    const saved = await fencedUpdate(sectionPath, token, (cur) => ({
       content: cleanedContent,
       wordCount: result.wordCount,
-      revisionCount: (sec.revisionCount || 0) + 1,
-      revisionHistory,
-      comments: updatedComments,
-      updatedAt: FieldValue.serverTimestamp(),
-    })
+      status: 'review',
+      revisionCount: (cur.revisionCount || 0) + 1,
+      // Save old content to revisionHistory (cap at 10)
+      revisionHistory: [
+        ...(cur.revisionHistory || []),
+        {
+          version: (cur.revisionCount || 0) + 1,
+          content: cur.content,
+          resolvedComments: comments.map((c: { id?: string }) => c.id).filter(Boolean),
+          createdAt: new Date(),
+        },
+      ].slice(-10),
+      // Mark addressed comments as resolved
+      comments: (cur.comments || []).map(
+        (c: { id?: string; status: string; selectedText: string; authorFeedback: string }) =>
+          comments.some(
+            (submitted: { selectedText?: string; id?: string }) =>
+              submitted.id === c.id || submitted.selectedText === c.selectedText
+          )
+            ? { ...c, status: 'resolved' }
+            : c
+      ),
+    }))
+    if (!saved) {
+      await refund?.().catch((e) => console.error('[usage] refund failed', e))
+      refund = undefined
+      return NextResponse.json(
+        { error: 'This section was regenerated by another request.' },
+        { status: 409 }
+      )
+    }
 
     console.log(`[revise-section] section=${sec.sectionNumber} changes=${result.changesApplied.length}`)
 
@@ -136,9 +171,12 @@ export async function POST(request: NextRequest) {
       changesApplied: result.changesApplied,
     })
   } catch (error) {
-    console.error('[revise-section] Error:', error)
+    await release?.().catch((e) => console.error('[revise-section] release failed', e))
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
+    const requestId = crypto.randomUUID()
+    console.error('[revise-section]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to revise section' },
+      { error: 'Failed to revise section', requestId },
       { status: 500 }
     )
   }

@@ -3,24 +3,28 @@ import { adminDb } from '@/app/lib/firebase/admin'
 import { FieldValue } from 'firebase-admin/firestore'
 import { summarizeSection } from '@/app/lib/agents/section-summarizer-agent'
 import { summarizeChapter } from '@/app/lib/agents/chapter-summarizer-agent'
-import { checkAndIncrementUsage, checkChapterAccess } from '@/app/lib/billing/usage'
+import { checkChapterAccess } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId, projectId, manuscriptId, chapterId, sectionId } = await request.json()
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
 
-    if (!userId || !projectId || !manuscriptId || !chapterId || !sectionId) {
+    const { projectId, manuscriptId, chapterId, sectionId } = await request.json()
+
+    if (!projectId || !manuscriptId || !chapterId || !sectionId) {
       return NextResponse.json(
-        { error: 'Missing required fields: userId, projectId, manuscriptId, chapterId, sectionId' },
+        { error: 'Missing required fields: projectId, manuscriptId, chapterId, sectionId' },
         { status: 400 }
       )
     }
 
     // Verify ownership
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
-    if (!projectDoc.exists || projectDoc.data()!.userId !== userId) {
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
     }
 
@@ -31,7 +35,7 @@ export async function POST(request: NextRequest) {
     if (!chapDocRef.exists) {
       return NextResponse.json({ error: 'Chapter not found' }, { status: 404 })
     }
-    const chapterAccess = await checkChapterAccess(userId, chapDocRef.data()!.chapterNumber)
+    const chapterAccess = await checkChapterAccess(uid, chapDocRef.data()!.chapterNumber)
     if (!chapterAccess.allowed) {
       return NextResponse.json({ error: chapterAccess.reason, tier: chapterAccess.tier }, { status: 403 })
     }
@@ -52,15 +56,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(userId, 'sections')
-    if (!usageCheck.allowed) {
-      return NextResponse.json(
-        { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
-        { status: 429 }
-      )
-    }
-
     // Summarize section (non-fatal)
     let approvedSummary = ''
     let lastParagraph = ''
@@ -72,19 +67,33 @@ export async function POST(request: NextRequest) {
       console.warn('[approve-section] Section summarization failed (non-fatal):', err)
     }
 
-    // Update section
-    await adminDb.doc(sectionPath).update({
-      status: 'approved',
-      approvedSummary,
-      lastParagraph,
-      approvedAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
+    // review -> approved inside a transaction: a double submit gets a 409
+    const sectionRef = adminDb.doc(sectionPath)
+    const transitioned = await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(sectionRef)
+      if (snap.data()?.status !== 'review') return false
+      tx.update(sectionRef, {
+        status: 'approved',
+        approvedSummary,
+        lastParagraph,
+        approvedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      })
+      return true
     })
+    if (!transitioned) {
+      return NextResponse.json({ error: 'Section is not in review' }, { status: 409 })
+    }
 
-    // Read chapter to update counts
+    // Read chapter and recompute the approved count from a fresh aggregation
     const chapDoc = await adminDb.doc(`${basePath}/chapters/${chapterId}`).get()
     const chap = chapDoc.data()!
-    const newCompletedSections = (chap.completedSections || 0) + 1
+    const approvedSnap = await adminDb
+      .collection(`${basePath}/chapters/${chapterId}/sections`)
+      .where('status', '==', 'approved')
+      .count()
+      .get()
+    const newCompletedSections = approvedSnap.data().count
 
     // Calculate chapter word count from all sections
     const allSectionsSnap = await adminDb
@@ -144,7 +153,12 @@ export async function POST(request: NextRequest) {
       // Update manuscript progress
       const msDoc = await adminDb.doc(basePath).get()
       const ms = msDoc.data()!
-      const newCompletedChapters = (ms.completedChapters || 0) + 1
+      const completedChaptersSnap = await adminDb
+        .collection(`${basePath}/chapters`)
+        .where('status', '==', 'complete')
+        .count()
+        .get()
+      const newCompletedChapters = completedChaptersSnap.data().count
 
       // Calculate total word count across all chapters
       const allChapsSnap = await adminDb.collection(`${basePath}/chapters`).get()
@@ -170,15 +184,17 @@ export async function POST(request: NextRequest) {
     }
 
     // Count total approved sections across manuscript for style trigger
-    const allChapsSnap = await adminDb.collection(`${basePath}/chapters`).get()
-    let totalApproved = 0
-    for (const cDoc of allChapsSnap.docs) {
-      const sectionsSnap = await adminDb
-        .collection(`${basePath}/chapters/${cDoc.id}/sections`)
-        .where('status', '==', 'approved')
-        .get()
-      totalApproved += sectionsSnap.size
-    }
+    const chapIdsSnap = await adminDb.collection(`${basePath}/chapters`).select().get()
+    const counts = await Promise.all(
+      chapIdsSnap.docs.map((c) =>
+        adminDb
+          .collection(`${basePath}/chapters/${c.id}/sections`)
+          .where('status', '==', 'approved')
+          .count()
+          .get()
+      )
+    )
+    const totalApproved = counts.reduce((n, c) => n + c.data().count, 0)
 
     // Extract style at 3 approved sections, then every 5th
     if (totalApproved === 3 || (totalApproved > 3 && (totalApproved - 3) % 5 === 0)) {
@@ -194,9 +210,10 @@ export async function POST(request: NextRequest) {
       shouldExtractStyle,
     })
   } catch (error) {
-    console.error('[approve-section] Error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[approve-section]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to approve section' },
+      { error: 'Failed to approve section', requestId },
       { status: 500 }
     )
   }

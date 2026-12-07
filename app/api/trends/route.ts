@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import googleTrends from 'google-trends-api'
+import { requireUser } from '@/app/lib/auth/require-user'
+import { getCached, setCached } from '@/app/lib/research-cache'
 
 interface TimelinePoint {
   time: string;
@@ -31,17 +33,18 @@ function smoothData(timelineData: TimelinePoint[], windowSize: number = 7) {
 }
 
 export async function GET(request: Request) {
+  const uid = await requireUser(request)
+  if (uid instanceof NextResponse) return uid
+
   const { searchParams } = new URL(request.url)
   const searchKeyword = searchParams.get('keyword')
-  const userId = searchParams.get('userId')
-
-  if (!userId) {
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
-  }
 
   if (!searchKeyword) {
     return NextResponse.json({ error: 'Keyword is required' }, { status: 400 })
   }
+
+  const cached = await getCached('trends', searchKeyword)
+  if (cached) return NextResponse.json(cached)
 
   try {
     const endTime = new Date()
@@ -101,14 +104,16 @@ export async function GET(request: Request) {
       throw new Error('Invalid response structure from Google Trends')
     }
 
-    return NextResponse.json({
+    const result = {
       webSearch: webSearchData.default,
       youtube: youtubeData.default
-    })
+    }
+    await setCached('trends', searchKeyword, result)
+    return NextResponse.json(result)
 
   } catch (error) {
-    console.error('Error fetching trends:', error)
-    const errorMessage = error instanceof Error ? error.message : 'Failed to fetch trends data'
-    return NextResponse.json({ error: errorMessage }, { status: 500 })
+    const requestId = crypto.randomUUID()
+    console.error('[trends]', requestId, error)
+    return NextResponse.json({ error: 'Failed to fetch trends data', requestId }, { status: 500 })
   }
 }

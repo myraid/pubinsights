@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useAuth } from "@/app/context/AuthContext"
+import { authedFetch } from "@/app/lib/authed-fetch"
 import { getUserProjects, addOutlineToProject, saveOutlineHistory } from "@/app/lib/firebase/services"
 import type { Project } from "@/app/types/firebase"
 import { toast } from "sonner"
@@ -121,13 +122,12 @@ export default function BookOutline({ title: initialTitle }: { title?: string })
     if (!regeneratePrompt) setOutline(null)
 
     try {
-      const response = await fetch('/api/generate-outline', {
+      const response = await authedFetch('/api/generate-outline', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: bookTitle,
           ageGroup: ageGroup || undefined,
-          userId: user?.uid,
           ...(context.trim() && !regeneratePrompt ? { context: context.trim() } : {}),
           ...(regeneratePrompt ? { regeneratePrompt } : {}),
         }),
@@ -181,10 +181,10 @@ export default function BookOutline({ title: initialTitle }: { title?: string })
     setValidating(true)
     setValidation(null)
     try {
-      const response = await fetch('/api/validate-outline', {
+      const response = await authedFetch('/api/validate-outline', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.uid, outline: outline.outline }),
+        body: JSON.stringify({ outline: outline.outline }),
       })
       const data = await response.json()
       if (!response.ok || data.error) {

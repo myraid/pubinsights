@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { generateOutline } from '@/app/lib/agents/outline-agent'
 import { logGeneration } from '@/app/lib/agents/generation-logger'
 import { MODEL } from '@/app/lib/agents/openai-client'
-import { checkAndIncrementUsage } from '@/app/lib/billing/usage'
+import { checkAndIncrementUsage, refundUsage } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 interface ChapterContent {
   Chapter: number;
@@ -57,18 +58,18 @@ function parseOutlineContent(title: string, content: string): OutlineData {
 }
 
 export async function POST(request: Request) {
+  let refund: (() => Promise<void>) | undefined
   try {
-    const { title, ageGroup, userId, context, regeneratePrompt } = await request.json()
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
+
+    const { title, ageGroup, context, regeneratePrompt } = await request.json()
 
     if (!title) {
       return NextResponse.json({ error: 'Title is required' }, { status: 400 })
     }
 
-    if (!userId) {
-      return NextResponse.json({ error: 'userId is required' }, { status: 400 })
-    }
-
-    const usageCheck = await checkAndIncrementUsage(userId, 'outlines')
+    const usageCheck = await checkAndIncrementUsage(uid, 'outlines')
     if (!usageCheck.allowed) {
       return NextResponse.json(
         {
@@ -80,19 +81,19 @@ export async function POST(request: Request) {
         { status: 429 }
       )
     }
+    refund = () => refundUsage(uid, 'outlines', usageCheck.monthKey)
 
     const content = await generateOutline(title, ageGroup, context, regeneratePrompt)
     const parsedOutline = parseOutlineContent(title, content)
 
-    if (userId) {
-      logGeneration(userId, 'outline', { title }, parsedOutline as unknown as Record<string, unknown>, MODEL);
-    }
+    logGeneration(uid, 'outline', { title }, parsedOutline as unknown as Record<string, unknown>, MODEL);
 
     return NextResponse.json({ outline: parsedOutline })
 
   } catch (error) {
-    console.error('Error generating outline:', error)
-    const errorMessage = error instanceof Error ? error.message : 'Failed to generate outline'
-    return NextResponse.json({ error: errorMessage }, { status: 500 })
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
+    const requestId = crypto.randomUUID()
+    console.error('[generate-outline]', requestId, error)
+    return NextResponse.json({ error: 'Failed to generate outline', requestId }, { status: 500 })
   }
 }

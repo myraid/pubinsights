@@ -3,7 +3,8 @@ import { adminDb } from '@/app/lib/firebase/admin'
 import { FieldValue } from 'firebase-admin/firestore'
 import { planSections } from '@/app/lib/agents/section-planner-agent'
 import { DEFAULT_TARGET_WORDS_PER_CHAPTER } from '@/app/types/firebase'
-import { checkAndIncrementUsage, checkChapterAccess } from '@/app/lib/billing/usage'
+import { checkAndIncrementUsage, checkChapterAccess, refundUsage } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 60
 
@@ -19,29 +20,24 @@ function normalizeSubsections(raw: unknown): { title: string; description: strin
 }
 
 export async function POST(request: NextRequest) {
+  let refund: (() => Promise<void>) | undefined
   try {
-    const { userId, projectId, manuscriptId, chapterId } = await request.json()
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
 
-    if (!userId || !projectId || !manuscriptId || !chapterId) {
+    const { projectId, manuscriptId, chapterId } = await request.json()
+
+    if (!projectId || !manuscriptId || !chapterId) {
       return NextResponse.json(
-        { error: 'Missing required fields: userId, projectId, manuscriptId, chapterId' },
+        { error: 'Missing required fields: projectId, manuscriptId, chapterId' },
         { status: 400 }
       )
     }
 
     // Verify ownership
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
-    if (!projectDoc.exists || projectDoc.data()!.userId !== userId) {
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
-    }
-
-    // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(userId, 'sections')
-    if (!usageCheck.allowed) {
-      return NextResponse.json(
-        { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
-        { status: 429 }
-      )
     }
 
     const basePath = `projects/${projectId}/manuscripts/${manuscriptId}`
@@ -61,7 +57,7 @@ export async function POST(request: NextRequest) {
     const chap = chapDoc.data()!
 
     // Check chapter access (tier gate)
-    const chapterAccess = await checkChapterAccess(userId, chap.chapterNumber)
+    const chapterAccess = await checkChapterAccess(uid, chap.chapterNumber)
     if (!chapterAccess.allowed) {
       return NextResponse.json({ error: chapterAccess.reason, tier: chapterAccess.tier }, { status: 403 })
     }
@@ -136,6 +132,16 @@ export async function POST(request: NextRequest) {
         ? ms.aiContext.trim()
         : undefined
 
+    // Charge only once every check has passed
+    const usageCheck = await checkAndIncrementUsage(uid, 'sections')
+    if (!usageCheck.allowed) {
+      return NextResponse.json(
+        { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
+        { status: 429 }
+      )
+    }
+    refund = () => refundUsage(uid, 'sections', usageCheck.monthKey)
+
     // Call planner agent
     const sections = await planSections({
       bookTitle,
@@ -209,9 +215,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ sections: createdSections })
   } catch (error) {
-    console.error('[plan-sections] Error:', error)
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
+    const requestId = crypto.randomUUID()
+    console.error('[plan-sections]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to plan sections' },
+      { error: 'Failed to plan sections', requestId },
       { status: 500 }
     )
   }

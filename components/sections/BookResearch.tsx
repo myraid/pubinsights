@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import type { TrendData, AmazonBook } from "@/types"
 import { useAuth } from "@/app/context/AuthContext"
+import { authedFetch } from "@/app/lib/authed-fetch"
 import { getUserProjects, saveUserSearch, addMarketResearchToProject } from "@/app/lib/firebase/services"
 import type { Project } from "@/app/types/firebase"
 import { estimateMonthlySales, formatSales } from "@/app/utils/bsrCalculations"
@@ -80,6 +81,7 @@ interface InsightsData {
   cover_quality_summary?: string
 }
 
+const SEARCH_LIMIT_MESSAGE = "You've reached your monthly search limit. Upgrade your plan to keep researching."
 const PHASES: { phase: SearchPhase; label: string }[] = [
   { phase: "searching", label: "Fetching Data" },
   { phase: "analyzing", label: "Analyzing Market" },
@@ -718,7 +720,7 @@ export default function BookResearch() {
     try {
       // Pre-flight usage check — don't burn external API calls if limit is reached
       if (user?.uid) {
-        const usageRes = await fetch(`/api/usage?userId=${encodeURIComponent(user.uid)}`, { signal })
+        const usageRes = await authedFetch(`/api/usage`, { signal })
         if (usageRes.ok) {
           const usage = await usageRes.json()
           if (usage.insights && usage.insights.current >= usage.insights.limit) {
@@ -730,16 +732,16 @@ export default function BookResearch() {
       }
 
       const [booksResult, trendsResult] = await Promise.allSettled([
-        fetch(`/api/amazon-books/search?keywords=${encodeURIComponent(trimmed)}&page=1&userId=${encodeURIComponent(user?.uid || '')}`, { signal })
-          .then(r => { if (!r.ok) throw new Error("Amazon search failed"); return r.json() as Promise<AmazonBook[]> }),
-        fetch(`/api/trends?keyword=${encodeURIComponent(trimmed)}&userId=${encodeURIComponent(user?.uid || '')}`, { signal })
+        authedFetch(`/api/amazon-books/search?keywords=${encodeURIComponent(trimmed)}&page=1`, { signal })
+          .then(r => { if (r.status === 429) throw new Error(SEARCH_LIMIT_MESSAGE); if (!r.ok) throw new Error("Amazon search failed"); return r.json() as Promise<AmazonBook[]> }),
+        authedFetch(`/api/trends?keyword=${encodeURIComponent(trimmed)}`, { signal })
           .then(r => r.ok ? r.json() : null)
           .catch(() => null),
       ])
 
       if (booksResult.status === "rejected") {
         if ((booksResult.reason as Error)?.name === "AbortError") return
-        throw new Error("Amazon search failed")
+        throw booksResult.reason
       }
 
       const booksData: AmazonBook[] = booksResult.value
@@ -755,11 +757,10 @@ export default function BookResearch() {
       setPhase("analyzing")
       setInsightsLoading(true)
 
-      const insightsRes = await fetch("/api/insights", {
+      const insightsRes = await authedFetch("/api/insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userId:    user?.uid ?? "anonymous",
           keyword:   trimmed,
           books:     booksData,
           trendData: trends,
@@ -797,7 +798,7 @@ export default function BookResearch() {
     } catch (e) {
       if ((e as Error).name === "AbortError") return
       console.error("Analysis failed:", e)
-      toast.error("Analysis failed. Please try again.")
+      toast.error((e as Error).message === SEARCH_LIMIT_MESSAGE ? SEARCH_LIMIT_MESSAGE : "Analysis failed. Please try again.")
       setPhase("idle")
     } finally {
       setInsightsLoading(false)

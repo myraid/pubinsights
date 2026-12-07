@@ -50,11 +50,10 @@ export default function LoginForm({ initialMode = "login" }: { initialMode?: "lo
           await setDoc(doc(db, 'users', userCredential.user.uid), {
             email: userCredential.user.email,
             displayName: fullName,
-            isPremium: false,
             operationsCount: 0,
             createdAt: new Date(),
             updatedAt: new Date()
-          })
+          }, { merge: true })
         }
       }
     } catch (err) {

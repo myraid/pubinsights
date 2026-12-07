@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getProductDetails } from '@/app/lib/services/amazon-scraper';
+import { requireUser } from '@/app/lib/auth/require-user';
 
 export async function POST(request: Request) {
   try {
-    const { bookUrl, userId } = await request.json();
+    const uid = await requireUser(request);
+    if (uid instanceof NextResponse) return uid;
 
-    if (!userId) {
-      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
-    }
+    const { bookUrl } = await request.json();
 
     if (!bookUrl) {
       return NextResponse.json(
@@ -33,9 +33,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(bookData);
   } catch (error) {
-    console.error('Error in my-book API:', error);
+    const requestId = crypto.randomUUID();
+    console.error('[my-book]', requestId, error);
     return NextResponse.json(
-      { error: 'Failed to fetch book data', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to fetch book data', requestId },
       { status: 500 }
     );
   }

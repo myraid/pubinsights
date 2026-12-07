@@ -17,9 +17,9 @@ Surgical changes. Touch only what the task requires. Do not improve neighboring 
 npm run dev       # Start dev server (localhost:3000)
 npm run build     # Production build
 npm run lint      # ESLint via next lint
+npm run test      # Vitest unit tests under app/ (also run by npm run verify and the pre-commit hook)
+npm run test:emulator  # Firestore emulator tests (needs Java; pre-commit runs them only when Java is installed)
 ```
-
-There are no tests. No test runner is configured.
 
 ## Architecture
 
@@ -27,7 +27,7 @@ There are no tests. No test runner is configured.
 `app/page.tsx` is the entire app shell. It renders a 4-card nav (My Projects, Book Research, Book Outline, Social Media) and mounts all section components simultaneously — toggling visibility with `display: block/none`, not routing. All sections are always mounted.
 
 ### Auth
-`app/context/AuthContext.tsx` wraps the app via `app/layout.tsx`. It exposes `{ user, loading, signIn, signUp, signInWithGoogle, signOut }`. User documents are created in Firestore on first sign-in. All authenticated API calls rely on `user.uid` from this context.
+`app/context/AuthContext.tsx` wraps the app via `app/layout.tsx`. It exposes `{ user, loading, signIn, signUp, signInWithGoogle, signOut }`. User documents are created in Firestore on first sign-in. Every API route except `/api/webhooks/stripe` requires a Firebase ID token: server routes call `requireUser(req)` from `app/lib/auth/require-user.ts`; client calls use `authedFetch` from `app/lib/authed-fetch.ts`. No route accepts `userId` from the body or query.
 
 ### API Routes (`app/api/`)
 Server-side Next.js route handlers. Each calls an agent and returns JSON.
@@ -37,12 +37,10 @@ Server-side Next.js route handlers. Each calls an agent and returns JSON.
 | `/api/insights` | `insights-agent.ts` | GPT-4o, market analysis |
 | `/api/generate-outline` | `outline-agent.ts` | GPT-4o-mini, chapter outline |
 | `/api/social-media` | `social-agent.ts` | GPT-4o-mini, ad copy + organic posts |
-| `/api/amazon-books/search` | `amazon-scraper.ts` | Decodo API, no auth check |
-| `/api/trends` | google-trends-api | No auth check |
+| `/api/amazon-books/search` | `amazon-scraper.ts` | Decodo API, auth required, 24h `researchCache`; cache misses count against `searches` quota |
+| `/api/trends` | google-trends-api | Auth required, 24h `researchCache` |
 | `/api/generate-website` | — | Unimplemented stub |
 | `/api/checkout` | Stripe | Stub |
-
-**Important:** `/api/amazon-books/search` and `/api/trends` have no authentication guard — they will call external paid APIs for any unauthenticated request.
 
 ### AI Agents (`app/lib/agents/`)
 All agents use a shared OpenAI client (`openai-client.ts`). The exported `MODEL` constant is `gpt-4o-mini` — `insights-agent.ts` overrides this locally with `INSIGHTS_MODEL = 'gpt-4o'`. All agents use `response_format: { type: 'json_object' }` and return typed structs.
@@ -133,8 +131,3 @@ Do not reintroduce hardcoded publisher lists.
 ## Active Work
 
 `SocialMedia.tsx` currently shows a "Coming Soon" placeholder. The backend is fully built — `app/lib/agents/social-agent.ts` exports `generateAdCopy()` and `generateSocialPost()`, and `/api/social-media` accepts `{ title, description, contentType: 'ad' | 'post' }`. The UI needs a form wired to this endpoint with per-platform results display and a "Save to Project" action calling `addSocialContentToProject` in `services.ts`.
-
-## Known Bugs (not yet fixed)
-
-- **Outline title bug** in `BookOutline.tsx`: `setTitle('')` is called before `saveOutlineHistory`, so history always saves with an empty title.
-- **No rate limiting** on `/api/amazon-books/search` and `/api/trends` — unauthenticated requests hit paid external APIs.

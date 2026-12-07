@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { useAuth } from "@/app/context/AuthContext"
+import { authedFetch } from "@/app/lib/authed-fetch"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -149,6 +150,7 @@ export default function Pricing() {
   const [usage, setUsage] = useState<UsageData | null>(null)
   const [usageLoading, setUsageLoading] = useState(true)
   const [upgrading, setUpgrading] = useState(false)
+  const [openingPortal, setOpeningPortal] = useState(false)
 
   // Check URL params for checkout result on mount
   useEffect(() => {
@@ -178,7 +180,7 @@ export default function Pricing() {
 
     async function fetchUsage() {
       try {
-        const res = await fetch(`/api/usage?userId=${user!.uid}`, {
+        const res = await authedFetch(`/api/usage`, {
           signal: controller.signal,
         })
         if (res.ok) {
@@ -205,13 +207,11 @@ export default function Pricing() {
     if (!user) return
     setUpgrading(true)
     try {
-      const res = await fetch("/api/checkout", {
+      const res = await authedFetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           planId: "creator",
-          userId: user.uid,
-          email: user.email,
         }),
       })
 
@@ -232,7 +232,44 @@ export default function Pricing() {
     }
   }
 
+  async function handleManagePlan() {
+    setOpeningPortal(true)
+    try {
+      const res = await authedFetch("/api/billing-portal", { method: "POST" })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data?.url) {
+        window.location.href = data.url
+        return
+      }
+      toast.error(data?.error || "Could not open billing portal")
+    } catch {
+      toast.error("Could not open billing portal")
+    }
+    setOpeningPortal(false)
+  }
+
   const currentTier = usage?.tier ?? "free"
+  // unpaid/paused/etc. map to the free tier while the Stripe subscription still exists.
+  const hasSubscription = !!usage?.subscriptionStatus && usage.subscriptionStatus !== "canceled"
+  const managePlanButton = (
+    <Button
+      variant="outline"
+      size="lg"
+      className="w-full"
+      onClick={handleManagePlan}
+      disabled={openingPortal}
+      style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
+    >
+      {openingPortal ? (
+        <>
+          <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+          Opening…
+        </>
+      ) : (
+        "Manage plan"
+      )}
+    </Button>
+  )
 
   return (
     <section
@@ -414,25 +451,31 @@ export default function Pricing() {
 
                 {/* CTA button */}
                 {plan.id === "free" ? (
-                  <Button
-                    variant={isCurrentPlan ? "outline" : "default"}
-                    size="lg"
-                    className="w-full"
-                    disabled
-                    style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
-                  >
-                    Current Plan
-                  </Button>
+                  <div className="flex flex-col gap-3">
+                    <Button
+                      variant={isCurrentPlan ? "outline" : "default"}
+                      size="lg"
+                      className="w-full"
+                      disabled
+                      style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
+                    >
+                      Current Plan
+                    </Button>
+                    {currentTier === "free" && hasSubscription && managePlanButton}
+                  </div>
                 ) : isCurrentPlan ? (
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    className="w-full"
-                    disabled
-                    style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
-                  >
-                    Current Plan
-                  </Button>
+                  <div className="flex flex-col gap-3">
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      className="w-full"
+                      disabled
+                      style={{ fontFamily: "var(--font-dm-sans, system-ui, sans-serif)" }}
+                    >
+                      Current Plan
+                    </Button>
+                    {(currentTier === "creator" || hasSubscription) && managePlanButton}
+                  </div>
                 ) : (
                   <Button
                     size="lg"

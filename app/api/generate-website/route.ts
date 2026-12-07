@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server"
+import { requireUser } from "@/app/lib/auth/require-user"
 
 export async function POST(request: Request) {
+  const uid = await requireUser(request)
+  if (uid instanceof NextResponse) return uid
+
   const { bookTitle, authorName } = await request.json()
 
   // In a real application, this is where you would generate the static website

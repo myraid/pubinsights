@@ -2,18 +2,19 @@ import { NextResponse } from 'next/server'
 import { generateAdCopy, generateSocialPost } from '@/app/lib/agents/social-agent'
 import { logGeneration } from '@/app/lib/agents/generation-logger'
 import { MODEL } from '@/app/lib/agents/openai-client'
-import { checkAndIncrementUsage } from '@/app/lib/billing/usage'
+import { checkAndIncrementUsage, refundUsage } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export async function POST(request: Request) {
+  let refund: (() => Promise<void>) | undefined
   try {
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
+
     const contentType = request.headers.get('content-type')
 
     if (contentType && contentType.includes('application/json')) {
-      const { title, price, author, description, salePrice, userId } = await request.json()
-
-      if (!userId) {
-        return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
-      }
+      const { title, price, author, description, salePrice } = await request.json()
 
       if (!title) {
         return NextResponse.json(
@@ -23,22 +24,21 @@ export async function POST(request: Request) {
       }
 
       // Check usage limits
-      const usageCheck = await checkAndIncrementUsage(userId, 'social')
+      const usageCheck = await checkAndIncrementUsage(uid, 'social')
       if (!usageCheck.allowed) {
         return NextResponse.json(
           { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
           { status: 429 }
         )
       }
+      refund = () => refundUsage(uid, 'social', usageCheck.monthKey)
 
       const generatedContent = await generateAdCopy(
         { title, price, author, description },
         salePrice || price || '0'
       )
 
-      if (userId) {
-        logGeneration(userId, 'social_ad', { title, salePrice }, { generatedContent } as Record<string, unknown>, MODEL);
-      }
+      logGeneration(uid, 'social_ad', { title, salePrice }, { generatedContent } as Record<string, unknown>, MODEL);
 
       return NextResponse.json({
         success: true,
@@ -52,11 +52,6 @@ export async function POST(request: Request) {
       const contentTypeField = formData.get('contentType') as string
       const salePrice = formData.get('salePrice') as string | null
       const postInfo = formData.get('postInfo') as string | null
-      const userId = formData.get('userId') as string | null
-
-      if (!userId) {
-        return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
-      }
 
       if (!title || !bookDescription) {
         return NextResponse.json(
@@ -66,13 +61,14 @@ export async function POST(request: Request) {
       }
 
       // Check usage limits
-      const usageCheck2 = await checkAndIncrementUsage(userId, 'social')
+      const usageCheck2 = await checkAndIncrementUsage(uid, 'social')
       if (!usageCheck2.allowed) {
         return NextResponse.json(
           { error: 'usage_limit_exceeded', tier: usageCheck2.tier, current: usageCheck2.current, limit: usageCheck2.limit },
           { status: 429 }
         )
       }
+      refund = () => refundUsage(uid, 'social', usageCheck2.monthKey)
 
       let generatedContent;
       let logType: 'social_ad' | 'social_post';
@@ -92,9 +88,7 @@ export async function POST(request: Request) {
         logType = 'social_post';
       }
 
-      if (userId) {
-        logGeneration(userId, logType, { title, bookDescription, contentType: contentTypeField }, { generatedContent } as Record<string, unknown>, MODEL);
-      }
+      logGeneration(uid, logType, { title, bookDescription, contentType: contentTypeField }, { generatedContent } as Record<string, unknown>, MODEL);
 
       return NextResponse.json({
         success: true,
@@ -102,12 +96,14 @@ export async function POST(request: Request) {
       })
     }
   } catch (error) {
-    console.error('Error in social-media API route:', error)
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
+    const requestId = crypto.randomUUID()
+    console.error('[social-media]', requestId, error)
     return NextResponse.json(
       {
         success: false,
         error: 'Failed to process request',
-        details: error instanceof Error ? error.message : 'Unknown error'
+        requestId
       },
       { status: 500 }
     )

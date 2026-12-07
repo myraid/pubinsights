@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import Stripe from "stripe"
-import { adminDb } from "@/app/lib/firebase/admin"
+import { adminAuth, adminDb } from "@/app/lib/firebase/admin"
 import { FieldValue } from "firebase-admin/firestore"
+import { requireUser } from "@/app/lib/auth/require-user"
 
 if (!process.env.STRIPE_SECRET_KEY) {
   console.warn("STRIPE_SECRET_KEY is not set")
@@ -35,7 +36,10 @@ async function getOrCreateStripeCustomer(userId: string, email: string): Promise
 
 export async function POST(request: Request) {
   try {
-    const { planId, userId, email } = await request.json()
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
+
+    const { planId } = await request.json()
 
     if (!planId) {
       return NextResponse.json({ error: "planId is required" }, { status: 400 })
@@ -49,23 +53,41 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid planId" }, { status: 400 })
     }
 
-    if (!userId || !email) {
-      return NextResponse.json({ error: "userId and email are required" }, { status: 400 })
-    }
-
     if (!stripe) {
-      return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
+      console.error('[checkout]', 'STRIPE_SECRET_KEY is not set')
+      return NextResponse.json({ error: "Billing is not configured" }, { status: 500 })
     }
 
     const priceId = process.env.STRIPE_PRICE_CREATOR
     if (!priceId) {
-      return NextResponse.json({ error: "STRIPE_PRICE_CREATOR is not configured" }, { status: 500 })
+      console.error('[checkout]', 'STRIPE_PRICE_CREATOR is not set')
+      return NextResponse.json({ error: "Billing is not configured" }, { status: 500 })
     }
 
-    const stripeCustomerId = await getOrCreateStripeCustomer(userId, email)
+    const successUrl = process.env.STRIPE_SUCCESS_URL
+    const cancelUrl = process.env.STRIPE_CANCEL_URL
+    if (!successUrl || !cancelUrl) {
+      console.error("STRIPE_SUCCESS_URL or STRIPE_CANCEL_URL is not set")
+      return NextResponse.json({ error: "Billing is not configured" }, { status: 500 })
+    }
 
-    const successUrl = process.env.STRIPE_SUCCESS_URL || "http://localhost:3000/?checkout=success"
-    const cancelUrl = process.env.STRIPE_CANCEL_URL || "http://localhost:3000/?checkout=cancel"
+    const userData = (await adminDb.collection('users').doc(uid).get()).data() ?? {}
+    if (
+      userData.stripeSubscriptionId &&
+      !['canceled', 'incomplete_expired'].includes(userData.subscriptionStatus as string)
+    ) {
+      return NextResponse.json(
+        { error: 'You already have a subscription. Use Manage plan to update it.' },
+        { status: 409 }
+      )
+    }
+
+    const { email } = await adminAuth.getUser(uid)
+    if (!email) {
+      return NextResponse.json({ error: "Account has no email" }, { status: 400 })
+    }
+
+    const stripeCustomerId = await getOrCreateStripeCustomer(uid, email)
 
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
@@ -73,14 +95,15 @@ export async function POST(request: Request) {
       line_items: [{ price: priceId, quantity: 1 }],
       success_url: successUrl,
       cancel_url: cancelUrl,
-      metadata: { userId },
+      metadata: { userId: uid },
     })
 
     return NextResponse.json({ url: session.url })
   } catch (error) {
-    console.error("Checkout error:", error)
+    const requestId = crypto.randomUUID()
+    console.error("[checkout]", requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to create checkout session" },
+      { error: "Failed to create checkout session", requestId },
       { status: 500 }
     )
   }

@@ -2,24 +2,28 @@ import { NextRequest, NextResponse } from 'next/server'
 import { adminDb } from '@/app/lib/firebase/admin'
 import { FieldValue } from 'firebase-admin/firestore'
 import { summarizeChapter } from '@/app/lib/agents/chapter-summarizer-agent'
-import { checkAndIncrementUsage, checkChapterAccess } from '@/app/lib/billing/usage'
+import { checkChapterAccess } from '@/app/lib/billing/usage'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId, projectId, manuscriptId, chapterId } = await request.json()
+    const uid = await requireUser(request)
+    if (uid instanceof NextResponse) return uid
 
-    if (!userId || !projectId || !manuscriptId || !chapterId) {
+    const { projectId, manuscriptId, chapterId } = await request.json()
+
+    if (!projectId || !manuscriptId || !chapterId) {
       return NextResponse.json(
-        { error: 'Missing required fields: userId, projectId, manuscriptId, chapterId' },
+        { error: 'Missing required fields: projectId, manuscriptId, chapterId' },
         { status: 400 }
       )
     }
 
     // Verify ownership
     const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
-    if (!projectDoc.exists || projectDoc.data()!.userId !== userId) {
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
       return NextResponse.json({ error: 'Project not found or access denied' }, { status: 403 })
     }
 
@@ -33,7 +37,7 @@ export async function POST(request: NextRequest) {
     const chap = chapDoc.data()!
 
     // Check chapter access (tier gate)
-    const chapterAccess = await checkChapterAccess(userId, chap.chapterNumber)
+    const chapterAccess = await checkChapterAccess(uid, chap.chapterNumber)
     if (!chapterAccess.allowed) {
       return NextResponse.json({ error: chapterAccess.reason, tier: chapterAccess.tier }, { status: 403 })
     }
@@ -48,15 +52,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'No sections found for this chapter' },
         { status: 400 }
-      )
-    }
-
-    // Check usage limits
-    const usageCheck = await checkAndIncrementUsage(userId, 'sections')
-    if (!usageCheck.allowed) {
-      return NextResponse.json(
-        { error: 'usage_limit_exceeded', tier: usageCheck.tier, current: usageCheck.current, limit: usageCheck.limit },
-        { status: 429 }
       )
     }
 
@@ -148,9 +143,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ chapterSummary, totalWordCount })
   } catch (error) {
-    console.error('[complete-chapter] Error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[complete-chapter]', requestId, error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to complete chapter' },
+      { error: 'Failed to complete chapter', requestId },
       { status: 500 }
     )
   }

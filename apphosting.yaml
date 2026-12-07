@@ -54,3 +54,5 @@ env:
     secret: STRIPE_SUCCESS_URL
   - variable: STRIPE_CANCEL_URL
     secret: STRIPE_CANCEL_URL
+  - variable: STRIPE_PORTAL_RETURN_URL
+    secret: STRIPE_PORTAL_RETURN_URL

@@ -2,18 +2,27 @@ import { NextRequest, NextResponse } from 'next/server'
 import { adminDb } from '@/app/lib/firebase/admin'
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, NumberFormat } from 'docx'
 import { htmlToDocxParagraphs } from '@/app/lib/export/html-to-docx'
+import { requireUser } from '@/app/lib/auth/require-user'
 
 export const maxDuration = 30
 
 export async function POST(req: NextRequest) {
   try {
-    const { userId, projectId, manuscriptId, draft } = await req.json()
+    const uid = await requireUser(req)
+    if (uid instanceof NextResponse) return uid
 
-    if (!userId || !projectId || !manuscriptId) {
+    const { projectId, manuscriptId, draft } = await req.json()
+
+    if (!projectId || !manuscriptId) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
     const basePath = `projects/${projectId}/manuscripts/${manuscriptId}`
+
+    const projectDoc = await adminDb.doc(`projects/${projectId}`).get()
+    if (!projectDoc.exists || projectDoc.data()!.userId !== uid) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
     // Read manuscript
     const msDoc = await adminDb.doc(basePath).get()
@@ -36,7 +45,7 @@ export async function POST(req: NextRequest) {
       .get()
 
     // Get author name from user profile
-    const userDoc = await adminDb.doc(`users/${userId}`).get()
+    const userDoc = await adminDb.doc(`users/${uid}`).get()
     const authorName = userDoc.exists ? (userDoc.data()?.displayName || 'Author') : 'Author'
 
     const bookTitle = ms.outlineSnapshot?.Title || ms.title
@@ -119,9 +128,10 @@ export async function POST(req: NextRequest) {
       },
     })
   } catch (error) {
-    console.error('[export-manuscript] error:', error)
+    const requestId = crypto.randomUUID()
+    console.error('[export-manuscript]', requestId, error)
     return NextResponse.json(
-      { error: 'Failed to export manuscript', details: String(error) },
+      { error: 'Failed to export manuscript', requestId },
       { status: 500 }
     )
   }

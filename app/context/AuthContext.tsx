@@ -11,7 +11,7 @@ import {
   User,
   UserCredential
 } from "firebase/auth"
-import { doc, getDoc, setDoc } from "firebase/firestore"
+import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore"
 import { auth, db } from "../lib/firebase/config"
 
 export interface FeatureFlags {
@@ -42,39 +42,68 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [subscriptionTier, setSubscriptionTier] = useState<SubscriptionTier>('free')
 
   useEffect(() => {
+    let unsubUserDoc: (() => void) | undefined
+    let active = true
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        setUser(user)
+      // Drop the previous user's listener before handling this auth change
+      unsubUserDoc?.()
+      unsubUserDoc = undefined
 
-        // Check if user document exists
-        const userDoc = await getDoc(doc(db, 'users', user.uid))
+      try {
+        if (user) {
+          setUser(user)
 
-        if (!userDoc.exists()) {
-          // Create new user document if it doesn't exist
-          await setDoc(doc(db, 'users', user.uid), {
-            email: user.email,
-            displayName: user.displayName,
-            isPremium: false,
-            subscriptionTier: 'free',
-            operationsCount: 0,
-            createdAt: new Date(),
-            updatedAt: new Date()
-          })
-          setFeatureFlags({})
+          // Check if user document exists
+          const userDoc = await getDoc(doc(db, 'users', user.uid))
+
+          if (!userDoc.exists()) {
+            // Create new user document if it doesn't exist
+            await setDoc(doc(db, 'users', user.uid), {
+              email: user.email,
+              displayName: user.displayName,
+              createdAt: new Date(),
+              updatedAt: new Date()
+            })
+            setFeatureFlags({})
+          } else if (active && auth.currentUser?.uid === user.uid) {
+            // Set tier and flags before loading clears; the listener below keeps them live
+            const data = userDoc.data()
+            setFeatureFlags(data?.featureFlags ?? {})
+            setSubscriptionTier((data?.subscriptionTier as SubscriptionTier) ?? 'free')
+          }
+
+          // Live updates: the snapshot delivers the current values immediately,
+          // and again whenever the doc changes (e.g. after a Stripe upgrade).
+          // Skip if the effect was torn down or the user changed while awaiting above.
+          if (active && auth.currentUser?.uid === user.uid) {
+            unsubUserDoc = onSnapshot(
+              doc(db, 'users', user.uid),
+              snap => {
+                const data = snap.data()
+                setFeatureFlags(data?.featureFlags ?? {})
+                setSubscriptionTier((data?.subscriptionTier as SubscriptionTier) ?? 'free')
+              },
+              err => console.error('[AuthContext] user doc listener', err)
+            )
+          }
         } else {
-          const data = userDoc.data()
-          setFeatureFlags(data?.featureFlags ?? {})
-          setSubscriptionTier((data?.subscriptionTier as SubscriptionTier) ?? 'free')
+          setUser(null)
+          setFeatureFlags({})
+          setSubscriptionTier('free')
         }
-      } else {
-        setUser(null)
-        setFeatureFlags({})
-        setSubscriptionTier('free')
+      } catch (e) {
+        console.error('Failed to load or create user document', e)
+      } finally {
+        setLoading(false)
       }
-      setLoading(false)
     })
 
-    return () => unsubscribe()
+    return () => {
+      active = false
+      unsubUserDoc?.()
+      unsubscribe()
+    }
   }, [])
 
   const signIn = async (email: string, password: string) => {

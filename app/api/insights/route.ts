@@ -1,38 +1,30 @@
 import { NextResponse } from 'next/server';
 import { generateInsights } from '@/app/lib/agents/insights-agent';
 import { logGeneration } from '@/app/lib/agents/generation-logger';
-import { checkAndIncrementUsage } from '@/app/lib/billing/usage';
-
-// Mirrors the indie detection logic from the frontend
-function isIndieBook(publisher: unknown, manufacturer: unknown): boolean {
-  const pub    = (typeof publisher    === 'string' ? publisher    : '').toLowerCase().trim();
-  const author = (typeof manufacturer === 'string' ? manufacturer : '').toLowerCase().trim();
-  if (pub.includes('independently published')) return true;
-  if (!pub || !author) return false;
-  const norm = (s: string) => s.replace(/[^a-z0-9\s]/g, '').trim();
-  const np = norm(pub); const na = norm(author);
-  if (np === na || np.includes(na) || na.includes(np)) return true;
-  const wordsP = np.split(/\s+/).filter(w => w.length > 3);
-  const wordsA = na.split(/\s+/).filter(w => w.length > 3);
-  return wordsP.some(w => wordsA.includes(w));
-}
+import { isIndieBook } from '@/app/lib/indie';
+import { checkAndIncrementUsage, refundUsage } from '@/app/lib/billing/usage';
+import { requireUser } from '@/app/lib/auth/require-user';
 
 export async function POST(request: Request) {
+  let refund: (() => Promise<void>) | undefined
   try {
+    const uid = await requireUser(request);
+    if (uid instanceof NextResponse) return uid;
+
     const data = await request.json();
-    const { userId, keyword, books, trendData } = data;
+    const { keyword, books, trendData } = data;
 
-    console.log('Received insights request:', { userId, keyword, booksCount: books?.length });
+    console.log('Received insights request:', { keyword, booksCount: books?.length });
 
-    if (!userId || !keyword) {
-      console.error('Missing required fields:', { userId, keyword });
+    if (!keyword) {
+      console.error('Missing required fields:', { keyword });
       return NextResponse.json(
-        { error: 'Missing required fields: userId and keyword are required' },
+        { error: 'Missing required fields: keyword is required' },
         { status: 400 }
       );
     }
 
-    const usageCheck = await checkAndIncrementUsage(userId, 'insights');
+    const usageCheck = await checkAndIncrementUsage(uid, 'insights');
     if (!usageCheck.allowed) {
       return NextResponse.json(
         {
@@ -44,6 +36,7 @@ export async function POST(request: Request) {
         { status: 429 }
       );
     }
+    refund = () => refundUsage(uid, 'insights', usageCheck.monthKey);
 
     const enrichedBooks = books?.length
       ? (books as Array<Record<string, unknown>>).map((book) => {
@@ -78,13 +71,15 @@ export async function POST(request: Request) {
 
     const result = await generateInsights(keyword, enrichedBooks, trendData);
 
-    logGeneration(userId, 'insights', { keyword, booksCount: enrichedBooks.length }, result as unknown as Record<string, unknown>, 'gpt-4o');
+    logGeneration(uid, 'insights', { keyword, booksCount: enrichedBooks.length }, result as unknown as Record<string, unknown>, 'gpt-4o');
 
     return NextResponse.json(result);
   } catch (error) {
-    console.error('Error in insights API:', error);
+    await refund?.().catch((e) => console.error('[usage] refund failed', e))
+    const requestId = crypto.randomUUID();
+    console.error('[insights]', requestId, error);
     return NextResponse.json(
-      { error: 'Failed to process insights', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to process insights', requestId },
       { status: 500 }
     );
   }
