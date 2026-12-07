@@ -662,6 +662,7 @@ export const createManuscript = async (
   options?: {
     aiContext?: string;
     targetWordsPerChapter?: number;
+    targetBookWords?: number;
   }
 ) => {
   const res = await authedFetch('/api/create-manuscript', {
@@ -673,6 +674,7 @@ export const createManuscript = async (
       outlineSnapshot,
       aiContext: options?.aiContext,
       targetWordsPerChapter: options?.targetWordsPerChapter,
+      targetBookWords: options?.targetBookWords,
     }),
   });
   const data = await res.json();

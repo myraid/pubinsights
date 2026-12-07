@@ -168,6 +168,8 @@ export interface Manuscript {
   styleProfile?: StyleProfile;
   /** Default per-chapter word budget the planner targets when breaking chapters into sections. */
   targetWordsPerChapter?: number;
+  /** Whole-book word target set by the author (pages x WORDS_PER_PAGE). The planner rebalances each chapter toward it. */
+  targetBookWords?: number | null;
   /** Manuscript-level voice/audience/length. Not a coverage brief to copy into every section. */
   aiContext?: string;
   createdAt: { seconds: number; nanoseconds: number };

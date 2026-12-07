@@ -6,6 +6,7 @@ import {
   ArrowLeft, BookText, Lock
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   DropdownMenu, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuTrigger
@@ -21,6 +22,8 @@ import {
   saveSection,
 } from "@/app/lib/firebase/services"
 import type { Project, ProjectOutline, Manuscript, ChapterDocument, Section, StyleProfile } from "@/app/types/firebase"
+import { DEFAULT_TARGET_WORDS_PER_CHAPTER } from "@/app/types/firebase"
+import { pagesToWords } from "@/app/lib/manuscript/length"
 import { toast } from "sonner"
 import { stripHighlightMarks } from "@/app/lib/html-marks"
 import CollapsibleChapterNav from "@/components/book-writer/CollapsibleChapterNav"
@@ -48,6 +51,7 @@ export default function BookWriter() {
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null)
   const [creatingManuscript, setCreatingManuscript] = useState(false)
   const [manuscriptAIContext, setManuscriptAIContext] = useState("")
+  const [bookPages, setBookPages] = useState("")
 
   // Section state
   const [sections, setSections] = useState<SectionWithId[]>([])
@@ -170,7 +174,7 @@ export default function BookWriter() {
         user.uid,
         selectedOutline.title,
         outlineSnapshot,
-        { aiContext: manuscriptAIContext }
+        { aiContext: manuscriptAIContext, targetBookWords: pagesToWords(Number(bookPages)) }
       )
       toast.success("Manuscript created! Start writing your chapters.")
 
@@ -179,6 +183,7 @@ export default function BookWriter() {
       const newMs = (ms as ManuscriptWithId[]).find(m => m.id === msId)
       if (newMs) setActiveManuscript(newMs)
       setManuscriptAIContext("")
+      setBookPages("")
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to create manuscript")
       console.error(e)
@@ -657,6 +662,35 @@ export default function BookWriter() {
                   <>
                     <div>
                       <label
+                        htmlFor="manuscript-book-pages"
+                        className="block text-sm font-medium text-gray-700 mb-2"
+                      >
+                        Book length <span className="text-gray-400 font-normal">(optional)</span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id="manuscript-book-pages"
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={400}
+                          value={bookPages}
+                          onChange={(e) => setBookPages(e.target.value)}
+                          placeholder="e.g. 100"
+                          className="w-28 border-purple-200 focus-visible:ring-purple-400"
+                        />
+                        <span className="text-sm text-gray-500">
+                          printed pages
+                          {pagesToWords(Number(bookPages)) ? ` (about ${pagesToWords(Number(bookPages))!.toLocaleString()} words)` : ""}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-400 mt-1.5">
+                        Spread across the chapters by how much each one has to cover. Leave empty for about {DEFAULT_TARGET_WORDS_PER_CHAPTER.toLocaleString()} words per chapter.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label
                         htmlFor="manuscript-ai-context"
                         className="block text-sm font-medium text-gray-700 mb-2"
                       >
@@ -666,12 +700,12 @@ export default function BookWriter() {
                         id="manuscript-ai-context"
                         value={manuscriptAIContext}
                         onChange={(e) => setManuscriptAIContext(e.target.value)}
-                        placeholder="e.g. Write in second-person, conversational tone. Aim for ~5000 words per chapter. Audience: first-time entrepreneurs."
+                        placeholder="e.g. Write in second-person, conversational tone. Audience: first-time entrepreneurs."
                         rows={4}
                         className="w-full text-sm border border-purple-200 rounded-md p-3 resize-none focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 placeholder:text-gray-400"
                       />
                       <p className="text-xs text-gray-400 mt-1.5">
-                        Baseline: ~2,500 words per chapter, scaled by the AI to the substance of each chapter (lighter for intros and conclusions, fuller for the meat of the book). Use this for voice, audience, and overall length. Book-wide requests (for example, recipes across the book) are allocated to the sections they belong in — they are not copied into every section.
+                        Use this for voice and audience. Book-wide requests (for example, recipes across the book) are allocated to the sections they belong in — they are not copied into every section.
                       </p>
                     </div>
 

@@ -5,6 +5,7 @@ import { planSections } from '@/app/lib/agents/section-planner-agent'
 import { DEFAULT_TARGET_WORDS_PER_CHAPTER } from '@/app/types/firebase'
 import { checkAndIncrementUsage, checkChapterAccess, refundUsage } from '@/app/lib/billing/usage'
 import { requireUser } from '@/app/lib/auth/require-user'
+import { chapterBaseline } from '@/app/lib/manuscript/length'
 
 export const maxDuration = 60
 
@@ -96,6 +97,22 @@ export async function POST(request: NextRequest) {
       .orderBy('chapterNumber', 'asc')
       .get()
     const previousChapterTitles = allChapsSnap.docs.map(d => d.data().title)
+    // Earlier chapters are complete (enforced above), so their word counts are final.
+    const wordsSoFar = allChapsSnap.docs.reduce(
+      (sum, d) => sum + (typeof d.data().wordCount === 'number' ? d.data().wordCount : 0),
+      0
+    )
+    // What earlier chapters already covered, so the planner can vary exercises and
+    // avoid re-assigning the same story or example.
+    const earlierSections = allChapsSnap.docs.flatMap(d => {
+      const data = d.data()
+      const plan = Array.isArray(data.sectionPlan) ? data.sectionPlan : []
+      return plan.map((s: { title?: string; outlineContext?: string }) => ({
+        chapterNumber: data.chapterNumber as number,
+        title: s.title || '',
+        brief: s.outlineContext || '',
+      }))
+    })
 
     // Get book title and outline
     const bookTitle = ms.outlineSnapshot?.Title || ms.title
@@ -120,11 +137,21 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Per-chapter word target — manuscript-level setting, defaulting to 2500.
-    const targetChapterWords =
+    // Per-chapter word target. With a book-level target the remaining budget is spread
+    // over the remaining chapters; otherwise the manuscript's per-chapter setting (default 2500).
+    const perChapterSetting =
       typeof ms.targetWordsPerChapter === 'number' && ms.targetWordsPerChapter > 0
         ? ms.targetWordsPerChapter
         : DEFAULT_TARGET_WORDS_PER_CHAPTER
+    const bookTargetWords =
+      typeof ms.targetBookWords === 'number' && ms.targetBookWords > 0 ? ms.targetBookWords : undefined
+    const targetChapterWords = chapterBaseline({
+      bookTargetWords,
+      totalChapters: ms.totalChapters,
+      chapterNumber: chap.chapterNumber,
+      wordsSoFar,
+      fallback: perChapterSetting,
+    })
 
     // Optional author guidance applied to every chapter plan in this manuscript.
     const authorContext: string | undefined =
@@ -152,6 +179,8 @@ export async function POST(request: NextRequest) {
       totalChapters: ms.totalChapters,
       previousChapterTitles,
       targetChapterWords,
+      bookBudget: bookTargetWords ? { bookTargetWords, wordsSoFar } : undefined,
+      earlierSections,
       authorContext,
       outlineSubsections: outlineSubsections.length > 0 ? outlineSubsections : undefined,
     })
