@@ -910,7 +910,18 @@ const MyProjects: React.FC = () => {
                                                     className="mt-1.5 w-1 h-1 rounded-full flex-shrink-0"
                                                     style={{ background: BRAND.accent }}
                                                   />
-                                                  {String(item)}
+                                                  {item && typeof item === 'object' && ('title' in item || 'description' in item) ? (
+                                                    <span>
+                                                      <span className="font-medium" style={{ color: BRAND.deep }}>
+                                                        {String((item as { title?: unknown }).title ?? '')}
+                                                      </span>
+                                                      {(item as { description?: unknown }).description
+                                                        ? ` — ${String((item as { description?: unknown }).description)}`
+                                                        : ''}
+                                                    </span>
+                                                  ) : (
+                                                    String(item)
+                                                  )}
                                                 </li>
                                               ))}
                                             </ul>
