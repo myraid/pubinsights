@@ -1,4 +1,6 @@
-import anthropic, { HAIKU_MODEL, extractJson } from './anthropic-client'
+import { extractJson } from './anthropic-client'
+import { complete } from '@/app/lib/ai/complete'
+import { ROUTES } from '@/app/lib/ai/routes'
 
 interface SectionSummaryResult {
   summary: string
@@ -9,14 +11,10 @@ export async function summarizeSection(
   sectionTitle: string,
   content: string
 ): Promise<SectionSummaryResult> {
-  const response = await anthropic.messages.create({
-    model: HAIKU_MODEL,
-    max_tokens: 500,
-    temperature: 0.2,
+  const { text } = await complete(ROUTES['section.summarize'], {
+    maxTokens: 2000,
     system: 'Summarize the given book section. Return ONLY a valid JSON object (no markdown fences, no prose) with "summary" (2-3 sentences capturing key points) and "lastParagraph" (the text of the last paragraph, for transition context).',
-    messages: [{ role: 'user', content: `Section: "${sectionTitle}"\n\n${content}` }],
+    user: `Section: "${sectionTitle}"\n\n${content}`,
   })
-
-  const text = response.content[0].type === 'text' ? response.content[0].text : ''
   return extractJson<SectionSummaryResult>(text)
 }

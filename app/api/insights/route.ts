@@ -1,3 +1,4 @@
+import { ROUTES } from '@/app/lib/ai/routes';
 import { NextResponse } from 'next/server';
 import { generateInsights } from '@/app/lib/agents/insights-agent';
 import { logGeneration } from '@/app/lib/agents/generation-logger';
@@ -71,7 +72,7 @@ export async function POST(request: Request) {
 
     const result = await generateInsights(keyword, enrichedBooks, trendData);
 
-    logGeneration(uid, 'insights', { keyword, booksCount: enrichedBooks.length }, result as unknown as Record<string, unknown>, 'gpt-4o');
+    logGeneration(uid, 'insights', { keyword, booksCount: enrichedBooks.length }, result as unknown as Record<string, unknown>, ROUTES['market.analyze'].model);
 
     return NextResponse.json(result);
   } catch (error) {

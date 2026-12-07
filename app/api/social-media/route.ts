@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server'
 import { generateAdCopy, generateSocialPost } from '@/app/lib/agents/social-agent'
 import { logGeneration } from '@/app/lib/agents/generation-logger'
-import { MODEL } from '@/app/lib/agents/openai-client'
+import { ROUTES } from '@/app/lib/ai/routes'
+
+const MODEL = ROUTES['social.generate'].model
 import { checkAndIncrementUsage, refundUsage } from '@/app/lib/billing/usage'
 import { requireUser } from '@/app/lib/auth/require-user'
 

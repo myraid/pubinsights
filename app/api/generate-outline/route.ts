@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { generateOutline } from '@/app/lib/agents/outline-agent'
 import { logGeneration } from '@/app/lib/agents/generation-logger'
-import { MODEL } from '@/app/lib/agents/openai-client'
+import { ROUTES } from '@/app/lib/ai/routes'
 import { checkAndIncrementUsage, refundUsage } from '@/app/lib/billing/usage'
 import { requireUser } from '@/app/lib/auth/require-user'
 
@@ -86,7 +86,7 @@ export async function POST(request: Request) {
     const content = await generateOutline(title, ageGroup, context, regeneratePrompt)
     const parsedOutline = parseOutlineContent(title, content)
 
-    logGeneration(uid, 'outline', { title }, parsedOutline as unknown as Record<string, unknown>, MODEL);
+    logGeneration(uid, 'outline', { title }, parsedOutline as unknown as Record<string, unknown>, ROUTES['outline.generate'].model);
 
     return NextResponse.json({ outline: parsedOutline })
 

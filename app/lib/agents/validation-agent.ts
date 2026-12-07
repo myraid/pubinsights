@@ -1,4 +1,6 @@
-import anthropic, { HAIKU_MODEL, extractJson } from './anthropic-client'
+import { extractJson } from './anthropic-client'
+import { complete } from '@/app/lib/ai/complete'
+import { ROUTES } from '@/app/lib/ai/routes'
 
 interface ValidationResult {
   valid: boolean
@@ -40,15 +42,11 @@ export async function validateSection(
     userMessage += `\n\nPREVIOUS SECTION SUMMARY (for transition context):\n${previousSectionSummary}`
   }
 
-  const response = await anthropic.messages.create({
-    model: HAIKU_MODEL,
-    max_tokens: 2000,
-    temperature: 0.3,
+  const { text } = await complete(ROUTES['content.validate'], {
+    maxTokens: 6000,
     system: SYSTEM_PROMPT,
-    messages: [{ role: 'user', content: userMessage }],
+    user: userMessage,
   })
-
-  const text = response.content[0].type === 'text' ? response.content[0].text : ''
   const parsed = extractJson<ValidationResult>(text)
   const duration = Date.now() - start
 

@@ -1,4 +1,5 @@
-import anthropic, { SONNET_MODEL } from './anthropic-client'
+import { complete } from '@/app/lib/ai/complete'
+import { writerRoute } from '@/app/lib/ai/routes'
 import type { WritingContext } from '@/app/lib/context/context-builder'
 
 interface SectionDraft {
@@ -96,22 +97,21 @@ function countWords(html: string): number {
   return text ? text.split(' ').length : 0
 }
 
-export async function generateSectionDraft(ctx: WritingContext): Promise<SectionDraft> {
+/** writerModel: the manuscript's selected writer (section.write / section.rewrite). */
+export async function generateSectionDraft(ctx: WritingContext, writerModel?: unknown): Promise<SectionDraft> {
   const start = Date.now()
 
-  const response = await anthropic.messages.create({
-    model: SONNET_MODEL,
-    max_tokens: 8000,
-    temperature: 0.7,
+  const res = await complete(writerRoute(writerModel), {
+    maxTokens: 16000,
     system: buildSystemPrompt(ctx),
-    messages: [{ role: 'user', content: buildUserMessage(ctx) }],
+    user: buildUserMessage(ctx),
   })
 
-  const content = response.content[0].type === 'text' ? response.content[0].text : ''
+  const content = res.text
   const wordCount = countWords(content)
   const duration = Date.now() - start
 
-  console.log(`[section-writer] ch=${ctx.currentChapter.number} sec=${ctx.currentSection.number} words=${wordCount} duration=${duration}ms`)
+  console.log(`[section-writer] model=${res.model} ch=${ctx.currentChapter.number} sec=${ctx.currentSection.number} words=${wordCount} tokens=${res.inputTokens}+${res.outputTokens} duration=${duration}ms`)
 
   return { content, wordCount }
 }

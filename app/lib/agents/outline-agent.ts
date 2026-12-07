@@ -1,4 +1,8 @@
-import openai, { MODEL } from './openai-client';
+import { extractJson } from './anthropic-client';
+import { complete } from '@/app/lib/ai/complete';
+import { ROUTES } from '@/app/lib/ai/routes';
+
+const MODEL = ROUTES['outline.generate'].model;
 import fs from 'fs';
 import path from 'path';
 
@@ -63,21 +67,22 @@ export async function generateOutline(title: string, ageGroup?: string, context?
 
   const startMs = Date.now();
 
-  const response = await openai.chat.completions.create({
-    model: MODEL,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user',   content: userMessage   },
-    ],
-    temperature: 0.7,
+  const res = await complete(ROUTES['outline.generate'], {
+    maxTokens: 16000,
+    json: true,
+    system: SYSTEM_PROMPT,
+    user: userMessage,
   });
 
   const durationMs = Date.now() - startMs;
-  const content    = response.choices[0]?.message?.content;
-  if (!content) throw new Error('No response from OpenAI');
+  // Callers JSON.parse this; Claude can wrap the object in prose or fences.
+  const content    = JSON.stringify(extractJson(res.text));
 
-  const usage = response.usage;
+  const usage = {
+    prompt_tokens:     res.inputTokens,
+    completion_tokens: res.outputTokens,
+    total_tokens:      (res.inputTokens ?? 0) + (res.outputTokens ?? 0),
+  };
 
   // Log response
   writeLog(title, {
@@ -161,21 +166,22 @@ export async function validateOutline(outline: { Title: string; Chapters: Array<
 
   const startMs = Date.now();
 
-  const response = await openai.chat.completions.create({
-    model: MODEL,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: VALIDATE_SYSTEM_PROMPT },
-      { role: 'user',   content: userMessage },
-    ],
-    temperature: 0.4,
+  const res = await complete(ROUTES['outline.generate'], {
+    maxTokens: 16000,
+    json: true,
+    system: VALIDATE_SYSTEM_PROMPT,
+    user: userMessage,
   });
 
   const durationMs = Date.now() - startMs;
-  const content    = response.choices[0]?.message?.content;
-  if (!content) throw new Error('No response from OpenAI');
+  // Callers JSON.parse this; Claude can wrap the object in prose or fences.
+  const content    = JSON.stringify(extractJson(res.text));
 
-  const usage = response.usage;
+  const usage = {
+    prompt_tokens:     res.inputTokens,
+    completion_tokens: res.outputTokens,
+    total_tokens:      (res.inputTokens ?? 0) + (res.outputTokens ?? 0),
+  };
 
   writeLog(outline.Title, {
     type:        'response',

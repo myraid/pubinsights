@@ -1,4 +1,6 @@
-import anthropic, { HAIKU_MODEL, extractJson } from './anthropic-client'
+import { extractJson } from './anthropic-client'
+import { complete } from '@/app/lib/ai/complete'
+import { ROUTES } from '@/app/lib/ai/routes'
 import type { WritingContext } from '@/app/lib/context/context-builder'
 import { findHtmlRangeForPlainText, stripHighlightMarks } from '@/app/lib/html-marks'
 
@@ -126,15 +128,11 @@ export async function reviseSection(ctx: WritingContext): Promise<RevisionResult
     ].join('\n\n')
 
     try {
-      const response = await anthropic.messages.create({
-        model: HAIKU_MODEL,
-        max_tokens: 2000,
-        temperature: 0.4,
+      const { text } = await complete(ROUTES['section.copyedit'], {
+        maxTokens: 6000,
         system: SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: userMessage }],
+        user: userMessage,
       })
-
-      const text = response.content[0].type === 'text' ? response.content[0].text : ''
       const parsed = extractJson<PassageRevision>(text)
       const revised = stripHighlightMarks(parsed.revisedPassage || '')
 
@@ -159,7 +157,7 @@ export async function reviseSection(ctx: WritingContext): Promise<RevisionResult
   }
 
   const duration = Date.now() - start
-  console.log(`[revision-agent] sec="${sec.title}" changes=${changesApplied.length} duration=${duration}ms model=${HAIKU_MODEL}`)
+  console.log(`[revision-agent] sec="${sec.title}" changes=${changesApplied.length} duration=${duration}ms model=${ROUTES['section.copyedit'].model}`)
 
   const cleaned = stripHighlightMarks(content)
   return {

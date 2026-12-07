@@ -147,7 +147,8 @@ export async function POST(request: NextRequest) {
     }
 
     // Generate draft
-    const { content, wordCount } = await generateSectionDraft(ctx)
+    const msDoc = await adminDb.doc(basePath).get()
+    const { content, wordCount } = await generateSectionDraft(ctx, msDoc.data()?.writerModel)
 
     // An empty draft is a failed one, even though it did not throw. Persisting it
     // would strand the section in review with nothing to revise and no way back to

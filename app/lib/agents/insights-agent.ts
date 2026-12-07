@@ -1,9 +1,11 @@
 import openai from './openai-client';
+import { ROUTES } from '@/app/lib/ai/routes';
 import fs from 'fs';
 import path from 'path';
 
-const INSIGHTS_MODEL     = 'gpt-4o';
-const INSIGHTS_MODEL_B   = 'gpt-4o-mini';
+// Both prompt variants run on the market.analyze model.
+const INSIGHTS_MODEL     = ROUTES['market.analyze'].model;
+const INSIGHTS_MODEL_B   = ROUTES['market.analyze'].model;
 
 export interface InsightsResult {
   rating: number;
@@ -263,7 +265,7 @@ async function analyzeCovers(books: BookRecord[]): Promise<CoverAnalysis | null>
       : 'Analyse all covers as a benchmark for the niche.';
 
     const res = await openai.chat.completions.create({
-      model: 'gpt-4o',
+      model: ROUTES['market.extract'].model,
       messages: [{
         role: 'user',
         content: [
@@ -275,8 +277,7 @@ async function analyzeCovers(books: BookRecord[]): Promise<CoverAnalysis | null>
         ],
       }],
       response_format: { type: 'json_object' },
-      max_tokens: 250,
-      temperature: 0.2,
+      max_completion_tokens: 2000,
     });
 
     const parsed = JSON.parse(res.choices[0]?.message?.content ?? '{}');
@@ -364,8 +365,7 @@ export async function generateInsights(
       { role: 'system', content: systemPrompt },
       { role: 'user',   content: userMessage  },
     ],
-    temperature: 0.7,
-    max_tokens: isVariantA ? 1200 : 800,
+    max_completion_tokens: 8000,
   });
 
   const durationMs = Date.now() - startMs;

@@ -1,4 +1,6 @@
-import anthropic, { SONNET_MODEL, extractJson } from './anthropic-client'
+import { extractJson } from './anthropic-client'
+import { complete } from '@/app/lib/ai/complete'
+import { ROUTES } from '@/app/lib/ai/routes'
 
 interface StyleExtractionResult {
   tone: string
@@ -43,15 +45,11 @@ export async function extractStyleProfile(
     userMessage += `\nAuthor's style preferences (incorporate these): ${authorPreferences}`
   }
 
-  const response = await anthropic.messages.create({
-    model: SONNET_MODEL,
-    max_tokens: 1000,
-    temperature: 0.3,
+  const { text } = await complete(ROUTES['style.extract'], {
+    maxTokens: 4000,
     system: SYSTEM_PROMPT,
-    messages: [{ role: 'user', content: userMessage }],
+    user: userMessage,
   })
-
-  const text = response.content[0].type === 'text' ? response.content[0].text : ''
   const parsed = extractJson<StyleExtractionResult>(text)
   const duration = Date.now() - start
 

@@ -1,4 +1,6 @@
-import anthropic, { SONNET_MODEL, extractJson } from './anthropic-client'
+import { extractJson } from './anthropic-client'
+import { complete } from '@/app/lib/ai/complete'
+import { ROUTES } from '@/app/lib/ai/routes'
 
 interface PlanSectionsParams {
   bookTitle: string
@@ -166,15 +168,11 @@ Adjust up or down based on the chapter's substance. Hard limits: minimum ${Math.
     userMessage += `\n\nAUTHOR CONTEXT (manuscript-level voice, audience, and length only — not a coverage brief to paste into every section. If it asks for recipes, examples, or other content "across sections," distribute that content to the sections whose unique briefs actually call for it; do not require it in every outlineContext):\n${params.authorContext}`
   }
 
-  const response = await anthropic.messages.create({
-    model: SONNET_MODEL,
-    max_tokens: 2000,
-    temperature: 0.5,
+  const { text } = await complete(ROUTES['section.plan'], {
+    maxTokens: 8000,
     system: SYSTEM_PROMPT,
-    messages: [{ role: 'user', content: userMessage }],
+    user: userMessage,
   })
-
-  const text = response.content[0].type === 'text' ? response.content[0].text : ''
   const parsed = extractJson<{ sections: PlannedSection[] }>(text)
   const totalEstimated = parsed.sections.reduce((sum, s) => sum + (s.estimatedWords || 0), 0)
   const duration = Date.now() - start

@@ -1,4 +1,5 @@
-import openai, { MODEL } from './openai-client';
+import { complete } from '@/app/lib/ai/complete';
+import { ROUTES } from '@/app/lib/ai/routes';
 
 export interface GeneratedContentItem {
   type: 'post' | 'ad';
@@ -73,20 +74,12 @@ Description: ${bookData.description || 'N/A'}
 
 Generate compelling ad copy for this book sale.`;
 
-  const response = await openai.chat.completions.create({
-    model: MODEL,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: AD_SYSTEM_PROMPT },
-      { role: 'user', content: userMessage },
-    ],
-    temperature: 0.8,
+  const { text: content } = await complete(ROUTES['social.generate'], {
+    maxTokens: 8000,
+    json: true,
+    system: AD_SYSTEM_PROMPT,
+    user: userMessage,
   });
-
-  const content = response.choices[0]?.message?.content;
-  if (!content) {
-    throw new Error('No response from OpenAI');
-  }
 
   const parsed = JSON.parse(content);
   return parsed.generatedContent ?? [];
@@ -103,20 +96,12 @@ Additional context from the author: ${postInfo}
 
 Generate engaging social media posts for this book.`;
 
-  const response = await openai.chat.completions.create({
-    model: MODEL,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: POST_SYSTEM_PROMPT },
-      { role: 'user', content: userMessage },
-    ],
-    temperature: 0.8,
+  const { text: content } = await complete(ROUTES['social.generate'], {
+    maxTokens: 8000,
+    json: true,
+    system: POST_SYSTEM_PROMPT,
+    user: userMessage,
   });
-
-  const content = response.choices[0]?.message?.content;
-  if (!content) {
-    throw new Error('No response from OpenAI');
-  }
 
   const parsed = JSON.parse(content);
   return parsed.generatedContent ?? [];
