@@ -5,7 +5,7 @@ import { planSections } from '@/app/lib/agents/section-planner-agent'
 import { DEFAULT_TARGET_WORDS_PER_CHAPTER } from '@/app/types/firebase'
 import { checkAndIncrementUsage, checkChapterAccess, refundUsage } from '@/app/lib/billing/usage'
 import { requireUser } from '@/app/lib/auth/require-user'
-import { chapterBaseline } from '@/app/lib/manuscript/length'
+import { chapterBaseline, normalizeBookWords } from '@/app/lib/manuscript/length'
 
 export const maxDuration = 60
 
@@ -143,8 +143,8 @@ export async function POST(request: NextRequest) {
       typeof ms.targetWordsPerChapter === 'number' && ms.targetWordsPerChapter > 0
         ? ms.targetWordsPerChapter
         : DEFAULT_TARGET_WORDS_PER_CHAPTER
-    const bookTargetWords =
-      typeof ms.targetBookWords === 'number' && ms.targetBookWords > 0 ? ms.targetBookWords : undefined
+    // Owners can set targetBookWords directly in Firestore, so clamp it here as well.
+    const bookTargetWords = normalizeBookWords(ms.targetBookWords) ?? undefined
     const targetChapterWords = chapterBaseline({
       bookTargetWords,
       totalChapters: ms.totalChapters,

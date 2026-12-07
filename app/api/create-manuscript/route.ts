@@ -5,9 +5,7 @@ import { requireUser } from '@/app/lib/auth/require-user'
 import { TIER_LIMITS } from '@/app/lib/billing/tiers'
 import type { SubscriptionTier } from '@/app/lib/billing/tiers'
 import { DEFAULT_TARGET_WORDS_PER_CHAPTER } from '@/app/types/firebase'
-
-/** 400 printed pages; well past any book the planner is tuned for. */
-const MAX_BOOK_WORDS = 120000
+import { normalizeBookWords } from '@/app/lib/manuscript/length'
 
 interface OutlineChapter {
   Chapter: number
@@ -46,10 +44,7 @@ export async function POST(request: NextRequest) {
       typeof targetWordsPerChapter === 'number' && targetWordsPerChapter > 0
         ? targetWordsPerChapter
         : DEFAULT_TARGET_WORDS_PER_CHAPTER
-    const bookWords =
-      typeof targetBookWords === 'number' && Number.isFinite(targetBookWords) && targetBookWords > 0
-        ? Math.min(Math.round(targetBookWords), MAX_BOOK_WORDS)
-        : null
+    const bookWords = normalizeBookWords(targetBookWords)
 
     const userRef = adminDb.doc(`users/${uid}`)
     const msRef = adminDb.collection(`projects/${projectId}/manuscripts`).doc()

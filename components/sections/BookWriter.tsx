@@ -20,10 +20,11 @@ import {
   getAllChapters,
   getAllSections,
   saveSection,
+  setManuscriptBookLength,
 } from "@/app/lib/firebase/services"
 import type { Project, ProjectOutline, Manuscript, ChapterDocument, Section, StyleProfile } from "@/app/types/firebase"
 import { DEFAULT_TARGET_WORDS_PER_CHAPTER } from "@/app/types/firebase"
-import { pagesToWords } from "@/app/lib/manuscript/length"
+import { WORDS_PER_PAGE, pagesToWords, normalizeBookWords } from "@/app/lib/manuscript/length"
 import { toast } from "sonner"
 import { stripHighlightMarks } from "@/app/lib/html-marks"
 import CollapsibleChapterNav from "@/components/book-writer/CollapsibleChapterNav"
@@ -52,6 +53,9 @@ export default function BookWriter() {
   const [creatingManuscript, setCreatingManuscript] = useState(false)
   const [manuscriptAIContext, setManuscriptAIContext] = useState("")
   const [bookPages, setBookPages] = useState("")
+  // Book length on an existing manuscript: null = not editing, otherwise the pages typed so far
+  const [editingPages, setEditingPages] = useState<string | null>(null)
+  const [savingLength, setSavingLength] = useState(false)
 
   // Section state
   const [sections, setSections] = useState<SectionWithId[]>([])
@@ -189,6 +193,30 @@ export default function BookWriter() {
       console.error(e)
     } finally {
       setCreatingManuscript(false)
+    }
+  }
+
+  const handleSaveBookLength = async () => {
+    if (!selectedProject || !activeManuscript || editingPages === null) return
+    const typed = editingPages.trim()
+    const words = typed === "" ? null : normalizeBookWords(pagesToWords(Number(typed)))
+    if (typed !== "" && words === null) {
+      toast.error("Enter a number of pages, or leave it empty to clear the book length.")
+      return
+    }
+    setSavingLength(true)
+    try {
+      await setManuscriptBookLength(selectedProject.id, activeManuscript.id, words)
+      const updated = { ...activeManuscript, targetBookWords: words }
+      setActiveManuscript(updated)
+      setManuscripts(prev => prev.map(m => (m.id === updated.id ? updated : m)))
+      setEditingPages(null)
+      toast.success(words === null ? "Book length cleared." : "Book length saved. It applies to chapters not yet planned.")
+    } catch (e) {
+      toast.error("Could not save the book length.")
+      console.error(e)
+    } finally {
+      setSavingLength(false)
     }
   }
 
@@ -753,7 +781,50 @@ export default function BookWriter() {
             {activeManuscript.totalWordCount?.toLocaleString() || 0} words
             {" \u00B7 "}
             {activeManuscript.completedChapters}/{activeManuscript.totalChapters} chapters
+            {editingPages === null ? (
+              <>
+              {" \u00B7 "}
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingPages(
+                    activeManuscript.targetBookWords
+                      ? String(Math.round(activeManuscript.targetBookWords / WORDS_PER_PAGE))
+                      : ""
+                  )
+                }
+                className="underline decoration-dotted underline-offset-2 hover:text-purple-700"
+              >
+                {activeManuscript.targetBookWords
+                  ? `target ~${Math.round(activeManuscript.targetBookWords / WORDS_PER_PAGE)} pages`
+                  : "set book length"}
+              </button>
+              </>
+            ) : null}
           </p>
+          {editingPages !== null && (
+            <div className="mt-1 flex items-center gap-2">
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                aria-label="Book length in printed pages"
+                value={editingPages}
+                onChange={(e) => setEditingPages(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") handleSaveBookLength() }}
+                placeholder="pages"
+                className="h-7 w-20 text-xs border-purple-200 focus-visible:ring-purple-400"
+                autoFocus
+              />
+              <span className="text-xs" style={{ color: "#6E6E6E" }}>printed pages</span>
+              <Button size="sm" onClick={handleSaveBookLength} disabled={savingLength} className="h-7 text-xs bg-purple-600 hover:bg-purple-700">
+                {savingLength ? <Loader2 className="h-3 w-3 animate-spin" /> : "Save"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditingPages(null)} disabled={savingLength} className="h-7 text-xs">
+                Cancel
+              </Button>
+            </div>
+          )}
         </div>
         <Button variant="outline" size="sm" onClick={handleExportDocx} className="text-xs" style={{ borderColor: "rgba(153,0,204,0.3)", color: "#8400B8" }}>
           Export DOCX

@@ -73,7 +73,7 @@ Stories and real-world examples:
 - Only real, well-known, publicly documented stories: a historical figure, a published memoir, a well-documented event. Never invented, composite, or hypothetical people.
 - When you assign one, name it in that section's outlineContext (who, what, roughly when), and do not reuse a story already assigned in the EARLIER CHAPTER PLANS.
 
-If the author has provided custom context for voice, length, or audience, weight that ABOVE the length defaults. Do not let it override unique per-section coverage.
+If the author has provided custom context for voice, length, or audience, weight that ABOVE the length defaults. Do not let it override unique per-section coverage. Exception: when a BOOK LENGTH target is given, it overrides the sizing philosophy, the hard limits above, and any length in the author context; follow the limits stated with it.
 
 Return valid JSON only, no prose, no markdown fences:
 {
@@ -99,7 +99,10 @@ export async function planSections(params: PlanSectionsParams): Promise<PlannedS
   // everything in between is the body.
   const positionRatio = (params.chapterNumber - 1) / Math.max(1, params.totalChapters - 1)
   let positionCue: string
-  if (isFirstChapter) {
+  if (params.bookBudget) {
+    // The book budget already sets this chapter's share; position cues would push it off.
+    positionCue = 'Size near the baseline; the book length budget already accounts for chapter position. Vary only for this chapter\'s substance.'
+  } else if (isFirstChapter) {
     positionCue = 'OPENING — orient the reader; lean lighter than baseline.'
   } else if (isLastChapter) {
     positionCue = 'CLOSING — synthesize and conclude; lean lighter than baseline.'
@@ -110,6 +113,10 @@ export async function planSections(params: PlanSectionsParams): Promise<PlannedS
   } else {
     positionCue = 'MIDDLE / "MEAT OF THE BOOK" — this is where depth belongs. Expand beyond baseline if the topic warrants it.'
   }
+
+  // With a book target the chapter must stay close to its share so the book lands on
+  // its total; without one, the planner keeps its wider 0.5x-2x room.
+  const [minRatio, maxRatio] = params.bookBudget ? [0.75, 1.33] : [0.5, 2]
 
   let userMessage = `Book: "${params.bookTitle}"
 Chapter ${params.chapterNumber} of ${params.totalChapters}: "${params.chapterTitle}"
@@ -125,12 +132,12 @@ Previous chapters: ${params.previousChapterTitles.join(', ') || 'None (this is t
 CHAPTER POSITION: ${positionCue}
 
 BASELINE WORD TARGET: ~${target} words.
-Adjust up or down based on the chapter's substance. Hard limits: minimum ${Math.round(target * 0.5)} words, maximum ${target * 2} words.`
+Adjust up or down based on the chapter's substance. Hard limits: minimum ${Math.round(target * minRatio)} words, maximum ${Math.round(target * maxRatio)} words.`
 
   if (params.bookBudget) {
     const { bookTargetWords, wordsSoFar } = params.bookBudget
     const chaptersLeft = params.totalChapters - params.chapterNumber + 1
-    userMessage += `\n\nBOOK LENGTH: the author wants about ${bookTargetWords} words in total. ${params.chapterNumber - 1} earlier chapter(s) used ${wordsSoFar} words, leaving about ${Math.max(0, bookTargetWords - wordsSoFar)} words for the remaining ${chaptersLeft} chapter(s), this one included. The baseline above already reflects that; size this chapter so the book lands near its total.`
+    userMessage += `\n\nBOOK LENGTH: the author wants about ${bookTargetWords} words in total. ${params.chapterNumber - 1} earlier chapter(s) used ${wordsSoFar} words, leaving about ${Math.max(0, bookTargetWords - wordsSoFar)} words for the remaining ${chaptersLeft} chapter(s), this one included. The baseline above already reflects that; size this chapter so the book lands near its total. This target takes precedence over any length mentioned in the author context.`
   }
 
   if (params.earlierSections && params.earlierSections.length > 0) {

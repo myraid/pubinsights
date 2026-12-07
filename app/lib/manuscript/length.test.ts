@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { WORDS_PER_PAGE, pagesToWords, chapterBaseline } from './length'
+import { WORDS_PER_PAGE, MAX_BOOK_WORDS, pagesToWords, normalizeBookWords, chapterBaseline } from './length'
 
 describe('pagesToWords', () => {
   it('converts printed pages to words', () => {
@@ -10,6 +10,23 @@ describe('pagesToWords', () => {
     expect(pagesToWords(0)).toBeUndefined()
     expect(pagesToWords(-5)).toBeUndefined()
     expect(pagesToWords(Number.NaN)).toBeUndefined()
+  })
+})
+
+describe('normalizeBookWords', () => {
+  it('rounds a valid target', () => {
+    expect(normalizeBookWords(30000.4)).toBe(30000)
+  })
+  it('caps the target at MAX_BOOK_WORDS', () => {
+    expect(normalizeBookWords(1_000_000)).toBe(MAX_BOOK_WORDS)
+  })
+  it('returns null for anything that is not a positive finite number', () => {
+    expect(normalizeBookWords(undefined)).toBeNull()
+    expect(normalizeBookWords(null)).toBeNull()
+    expect(normalizeBookWords('30000')).toBeNull()
+    expect(normalizeBookWords(0)).toBeNull()
+    expect(normalizeBookWords(-1)).toBeNull()
+    expect(normalizeBookWords(Number.POSITIVE_INFINITY)).toBeNull()
   })
 })
 
